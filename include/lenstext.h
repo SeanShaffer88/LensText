@@ -5,7 +5,9 @@
 #include <stddef.h>
 
 #ifdef _WIN32
-  #ifdef LENSTEXT_BUILD
+  #if defined(LENSTEXT_STATIC)
+    #define LENSTEXT_API
+  #elif defined(LENSTEXT_BUILD)
     #define LENSTEXT_API __declspec(dllexport)
   #else
     #define LENSTEXT_API __declspec(dllimport)
