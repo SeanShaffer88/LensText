@@ -356,7 +356,7 @@ static int tess_recognize_rgba(void* ctx, const uint8_t* rgba, uint32_t w, uint3
 static int tess_recognize_file(void* ctx, const char* image_path_utf8, char** out_json)
 {
     TesseractCtx* c = (TesseractCtx*)ctx;
-    Pix* pix;
+    PIX* pix;
     char* text;
     long long t0, elapsed;
 
