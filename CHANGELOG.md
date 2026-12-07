@@ -5,6 +5,8 @@ append-only (existing signatures never change).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-07
+
 ### Added
 - GitHub Actions CI: Windows MSVC and Linux, stub and Tesseract
   backends, with an ABI export guard (`scripts/check-exports.*` and
