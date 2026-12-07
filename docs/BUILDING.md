@@ -37,9 +37,13 @@ cmake -S . -B build -DLENSTEXT_WITH_TESSERACT=ON ^
 cmake --build build --config Release
 ```
 
-**Manual paths** — CMake also checks pkg-config, `TESSERACT_ROOT`, and
-vcpkg hints before giving up. If nothing is found it stops with a
-message that lists these routes.
+**Manual paths** — Discovery tries, in order: the CMake config
+packages (`TesseractConfig.cmake` / `LeptonicaConfig.cmake`, which is
+what vcpkg installs), a manual library search under `TESSERACT_ROOT`
+and the vcpkg prefix (including the versioned Windows filenames
+vcpkg produces, e.g. `tesseract55.lib` and `leptonica-1.87.0.lib`),
+then pkg-config. If nothing is found it stops with a message that
+lists these routes.
 
 ```sh
 cmake -S . -B build -DLENSTEXT_WITH_TESSERACT=ON \
