@@ -33,6 +33,14 @@ int main(void)
     memset(&cfg, 0, sizeof(cfg));
     cfg.struct_size = sizeof(cfg);
     cfg.language = "eng";
+    /* A zeroed config leaves enable_preprocessing at 0 (off), which is
+       not the documented host usage (ABI.md / INTEGRATION.md set it
+       to 1). The OCR assertions below are meant to exercise the
+       library's own pipeline — inversion for dark_mode and the
+       small-capture upscale — so enable it explicitly. Without this,
+       dark_mode OCR ran on the raw dark image and read "OPEN" as
+       "OPEM" while the preprocessed image reads it correctly. */
+    cfg.enable_preprocessing = 1;
     st = lenstext_create(&cfg, &eng);
     if (st == LENSTEXT_ERR_MODEL_MISSING) {
         /* Tesseract build without tessdata on this machine: shape and
