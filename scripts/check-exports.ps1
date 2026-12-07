@@ -34,16 +34,22 @@ if (-not $dumpbin) {
 }
 Write-Host "check-exports: using dumpbin at $dumpbin"
 
-$expected = Get-Content (Join-Path $PSScriptRoot "expected-exports.txt") |
-    Where-Object { $_ -match '\S' } | Sort-Object
+$expected = @(Get-Content (Join-Path $PSScriptRoot "expected-exports.txt") |
+    Where-Object { $_ -match '\S' } | Sort-Object)
 $dump = & $dumpbin /exports $Dll
 $actual = @()
 foreach ($line in $dump) {
-    if ($line -match '^\s*\d+\s+[0-9A-F]+\s+[0-9A-F]+\s+(lenstext_\w+)\s') {
+    # dumpbin /exports lines end right after the symbol name, so the name
+    # must be allowed to be followed by end-of-line as well as whitespace.
+    if ($line -match '^\s*\d+\s+[0-9A-F]+\s+[0-9A-F]+\s+(lenstext_\w+)(?:\s|$)') {
         $actual += $Matches[1]
     }
 }
-$actual = $actual | Sort-Object
+$actual = @($actual | Sort-Object)
+if ($actual.Count -eq 0) {
+    Write-Error "check-exports: no lenstext_* exports parsed from dumpbin output for $Dll. Check that the DLL path is correct and that dumpbin can read it."
+    exit 1
+}
 $diff = Compare-Object $expected $actual
 if ($diff) {
     Write-Error "EXPORT SURFACE CHANGED:`n$($diff | Out-String)`nUpdate the ABI deliberately, then update scripts/expected-exports.txt in the same commit."
