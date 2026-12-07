@@ -50,6 +50,11 @@ jobs:
         run: cmake --build build --config Release
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+      # Puts dumpbin.exe etc. on PATH; check-exports.ps1 also locates
+      # dumpbin itself via vswhere as a fallback.
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
       - name: ABI export guard
         shell: pwsh
         run: ./scripts/check-exports.ps1 build/Release/lenstext.dll
@@ -69,11 +74,17 @@ jobs:
       - name: Fetch eng.traineddata
         shell: pwsh
         run: ./scripts/get-tessdata.ps1
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      # The toolchain path must use the GitHub Actions expression so it is
+      # substituted before the shell runs; a literal $env: reference inside
+      # this folded run block was passed to cmake unexpanded.
       - name: Configure (Tesseract backend, vcpkg toolchain)
         run: >
           cmake -S . -B build -A x64
           -DLENSTEXT_WITH_TESSERACT=ON
-          -DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake
+          -DCMAKE_TOOLCHAIN_FILE=${{ env.VCPKG_INSTALLATION_ROOT }}/scripts/buildsystems/vcpkg.cmake
       - name: Build
         run: cmake --build build --config Release
       - name: Test
