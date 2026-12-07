@@ -59,14 +59,13 @@ jobs:
         shell: pwsh
         run: ./scripts/check-exports.ps1 build/Release/lenstext.dll
 
-  # Honest gate: vcpkg's Tesseract port is heavy and has broken upstream
-  # before. This job is allowed to fail without blocking the required
-  # jobs above; it is NOT a faked green - a red run here means the
-  # Windows Tesseract build still needs work, and the stub + Linux
-  # Tesseract jobs remain the verified paths.
+  # Full gate: this job builds and tests the Windows Tesseract
+  # backend, so it blocks like the other jobs. It used to be
+  # continue-on-error while the vcpkg route was being fixed; it is
+  # green now, and a future vcpkg breakage should block the PR that
+  # hits it rather than merging with a silently red Windows build.
   windows-tesseract:
     runs-on: windows-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       # Resolve the vcpkg root ONCE and share it via GITHUB_ENV, so the
