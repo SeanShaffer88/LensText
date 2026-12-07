@@ -326,6 +326,14 @@ if(LENSTEXT_BUILD_TESTS)
     target_link_libraries(test_fixtures PRIVATE lenstext_static)
     add_test(NAME fixtures COMMAND test_fixtures)
 
+    # CLI loader/printer tests; only meaningful when the tools build.
+    if(LENSTEXT_BUILD_TOOLS)
+        add_executable(test_cli tests/test_cli.c)
+        target_include_directories(test_cli PRIVATE include)
+        target_link_libraries(test_cli PRIVATE lenstext_static)
+        add_test(NAME cli COMMAND test_cli)
+    endif()
+
     add_executable(fuzz_test tests/fuzz_test.c)
     target_include_directories(fuzz_test PRIVATE include)
     target_link_libraries(fuzz_test PRIVATE lenstext_static)

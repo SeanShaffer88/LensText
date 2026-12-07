@@ -4,7 +4,7 @@
 
 LensText is early and small. The C ABI is stable and append-only.
 The stub backend is complete. The Tesseract backend works on Linux.
-The Windows Tesseract build is still being hardened in CI.
+The Tesseract backend builds and passes in CI on Linux and Windows.
 
 ## Welcome contributions
 

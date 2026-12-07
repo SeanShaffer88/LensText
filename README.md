@@ -38,7 +38,7 @@ Try it without Snipit: build, then run
 
 Early. The C ABI is stable and append-only. The stub backend is
 complete. The Tesseract backend works on Linux. The Windows Tesseract
-build is still being hardened. See [CONTRIBUTING.md](CONTRIBUTING.md).
+build passes in CI on Linux and Windows. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Performance
 
