@@ -18,6 +18,29 @@ The stub backend compiles the full C ABI; `lenstext_ocr_rgba` returns
 
 ## Tesseract backend (production DLL)
 
+Pick one route:
+
+**Linux (apt) — the easy route**
+
+```sh
+sudo apt install libtesseract-dev libleptonica-dev
+cmake -S . -B build -DLENSTEXT_WITH_TESSERACT=ON
+cmake --build build
+```
+
+**Windows (vcpkg)**
+
+```bat
+vcpkg install tesseract:x64-windows
+cmake -S . -B build -DLENSTEXT_WITH_TESSERACT=ON ^
+  -DCMAKE_TOOLCHAIN_FILE=<vcpkg-root>\scripts\buildsystems\vcpkg.cmake
+cmake --build build --config Release
+```
+
+**Manual paths** — CMake also checks pkg-config, `TESSERACT_ROOT`, and
+vcpkg hints before giving up. If nothing is found it stops with a
+message that lists these routes.
+
 ```sh
 cmake -S . -B build -DLENSTEXT_WITH_TESSERACT=ON \
   -DTESSERACT_INCLUDE_DIR=/path/to/include \
@@ -26,19 +49,26 @@ cmake -S . -B build -DLENSTEXT_WITH_TESSERACT=ON \
 cmake --build build --config Release
 ```
 
+A FetchContent route is not shipped: Tesseract's own build pulls in
+many optional image libraries, and a half-working vendored build is
+worse than the clear package routes above.
+
 On Windows with MSVC, `LENSTEXT_STATIC_CRT=ON` (default) builds with `/MT` so
 no VC++ Redistributable is required. If your Tesseract binaries are `/MD`,
 set `-DLENSTEXT_STATIC_CRT=OFF` and ship `vcruntime*.dll` alongside.
 
 ## Verifying exports
 
-The DLL must export only the functions in `include/lenstext.h`:
+The DLL must export only the functions in `include/lenstext.h`.
+CI enforces this against `scripts/expected-exports.txt`:
 
-```bat
-dumpbin /exports lenstext.dll
+```sh
+sh scripts/check-exports.sh build/liblenstext.so   # Linux
+scripts/check-exports.ps1 build\Release\lenstext.dll  # Windows (dumpbin)
 ```
 
-On Linux/macOS: `nm -D --defined-only liblenstext.so` — only `lenstext_*` symbols.
+If you change the ABI on purpose, update `scripts/expected-exports.txt`
+in the same commit.
 
 ## Vendoring models
 
