@@ -156,6 +156,12 @@ static int tess_init(void** ctx, const char* model_dir, const char* language,
     TessBaseAPI* api;
 
     lang = (language && *language) ? language : "eng";
+    if (strlen(lang) + strlen(".traineddata") >= sizeof(lang_file)) {
+        /* snprintf would silently truncate the name and report a
+           different file missing; fail with the real name instead. */
+        lenstext_set_error("tesseract: language name too long: '%s'", lang);
+        return LENSTEXT_ERR_MODEL_MISSING;
+    }
     snprintf(lang_file, sizeof(lang_file), "%s.traineddata", lang);
     ncand = collect_model_candidates(model_dir, candidates);
     for (i = 0; i < ncand; i++) {
