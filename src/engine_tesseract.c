@@ -15,6 +15,16 @@
 #include <stdio.h>
 
 #if defined(_WIN32)
+/* Tesseract's capi.h, when compiled as C, does `#define BOOL int` (plus
+   TRUE/FALSE) if BOOL is not already defined as a macro (capi.h in
+   tesseract 5.5). windows.h must not be parsed with those macros live:
+   minwindef.h's `typedef int BOOL;` would expand to `typedef int int;`,
+   which MSVC rejects with C2632. The capi.h prototypes above were
+   already declared with BOOL expanded to int, and nothing in this file
+   uses BOOL/TRUE/FALSE, so dropping the macros here is safe. */
+#undef BOOL
+#undef TRUE
+#undef FALSE
 #include <windows.h>
 #else
 #include <time.h>
