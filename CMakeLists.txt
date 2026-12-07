@@ -42,18 +42,40 @@ if(LENSTEXT_WITH_TESSERACT)
     # Explicit -DTESSERACT_LIBRARY / -DLEPTONICA_LIBRARY /
     # -DTESSERACT_INCLUDE_DIR values always win and skip the searches
     # for the piece they set.
+    # Every hint prefix is normalized with file(TO_CMAKE_PATH) before
+    # it is used anywhere. Environment-derived values on Windows carry
+    # raw backslashes (CI run #14: the runner's VCPKG_ROOT points at
+    # the Visual Studio-bundled vcpkg, "C:\Program Files\..."), and a
+    # backslash path inside find_package(PATHS ...) is re-parsed as a
+    # string by the vcpkg toolchain's find_package wrapper, which
+    # rejects it with "Invalid character escape '\P'". Forward slashes
+    # work in every CMake path context on every platform.
     set(_lt_prefixes "")
     if(DEFINED TESSERACT_ROOT)
-        list(APPEND _lt_prefixes "${TESSERACT_ROOT}")
+        file(TO_CMAKE_PATH "${TESSERACT_ROOT}" _lt_norm)
+        list(APPEND _lt_prefixes "${_lt_norm}")
     endif()
     if(DEFINED ENV{VCPKG_ROOT} AND DEFINED VCPKG_TARGET_TRIPLET)
+        file(TO_CMAKE_PATH "$ENV{VCPKG_ROOT}" _lt_norm)
         list(APPEND _lt_prefixes
-            "$ENV{VCPKG_ROOT}/installed/${VCPKG_TARGET_TRIPLET}")
+            "${_lt_norm}/installed/${VCPKG_TARGET_TRIPLET}")
     endif()
     if(DEFINED VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
+        file(TO_CMAKE_PATH "${VCPKG_INSTALLED_DIR}" _lt_norm)
         list(APPEND _lt_prefixes
-            "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}")
+            "${_lt_norm}/${VCPKG_TARGET_TRIPLET}")
     endif()
+    # Explicit -D path values get the same treatment: they are only
+    # ever consumed as paths below, where the CMake form is valid.
+    foreach(_lt_var IN ITEMS TESSERACT_ROOT TESSERACT_INCLUDE_DIR
+            TESSERACT_LIBRARY LEPTONICA_LIBRARY)
+        if(DEFINED ${_lt_var})
+            if(${_lt_var})
+                file(TO_CMAKE_PATH "${${_lt_var}}" _lt_norm)
+                set(${_lt_var} "${_lt_norm}")
+            endif()
+        endif()
+    endforeach()
     if(_lt_prefixes)
         list(REMOVE_DUPLICATES _lt_prefixes)
         # Make the hint prefixes visible to nested find_dependency()
@@ -62,6 +84,17 @@ if(LENSTEXT_WITH_TESSERACT)
         # CMAKE_PREFIX_PATH (the vcpkg toolchain sets that up on its
         # own; a bare -DTESSERACT_ROOT=... does not).
         list(APPEND CMAKE_PREFIX_PATH ${_lt_prefixes})
+    endif()
+    # Search prefixes for the manual glob fallback: the hint prefixes
+    # plus CMAKE_PREFIX_PATH, all normalized the same way (glob
+    # patterns interpret backslashes as escapes too).
+    set(_lt_glob_prefixes ${_lt_prefixes})
+    foreach(_lt_entry IN LISTS CMAKE_PREFIX_PATH)
+        file(TO_CMAKE_PATH "${_lt_entry}" _lt_norm)
+        list(APPEND _lt_glob_prefixes "${_lt_norm}")
+    endforeach()
+    if(_lt_glob_prefixes)
+        list(REMOVE_DUPLICATES _lt_glob_prefixes)
     endif()
 
     set(LENSTEXT_ENGINE_LIBS "")
@@ -138,7 +171,7 @@ if(LENSTEXT_WITH_TESSERACT)
         find_library(TESSERACT_LIBRARY
             NAMES tesseract libtesseract HINTS ${_lt_prefixes})
         if(NOT TESSERACT_LIBRARY)
-            foreach(_lt_prefix IN LISTS _lt_prefixes CMAKE_PREFIX_PATH)
+            foreach(_lt_prefix IN LISTS _lt_glob_prefixes)
                 file(GLOB _lt_candidates
                     "${_lt_prefix}/lib/tesseract*.lib"
                     "${_lt_prefix}/lib/tesseract*.a"
@@ -166,7 +199,7 @@ if(LENSTEXT_WITH_TESSERACT)
         find_library(LEPTONICA_LIBRARY
             NAMES lept leptonica HINTS ${_lt_prefixes})
         if(NOT LEPTONICA_LIBRARY)
-            foreach(_lt_prefix IN LISTS _lt_prefixes CMAKE_PREFIX_PATH)
+            foreach(_lt_prefix IN LISTS _lt_glob_prefixes)
                 file(GLOB _lt_candidates
                     "${_lt_prefix}/lib/leptonica*.lib"
                     "${_lt_prefix}/lib/leptonica*.a"
