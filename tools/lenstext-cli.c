@@ -12,6 +12,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Largest image the CLI will decode: 256M pixels (1 GiB of RGBA).
+   The cap keeps every pixel-count computation overflow-free — the
+   32-bit counters and the size_t math alike — and rejects absurd
+   headers before any large allocation. */
+#define CLI_MAX_PIXELS (256u * 1024u * 1024u)
+
 static uint16_t rd16(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
 static uint32_t rd32(const uint8_t* p)
 {
@@ -60,15 +66,21 @@ static int load_bmp(const uint8_t* d, size_t len,
     sw = (int32_t)rd32(d + 18);
     sh = (int32_t)rd32(d + 22);
     bpp = rd16(d + 28);
-    if (sw <= 0 || sh == 0 || (bpp != 24 && bpp != 32) || rd32(d + 30) != 0)
+    /* sh == INT32_MIN must be rejected: -sh overflows a signed int. */
+    if (sw <= 0 || sh == 0 || sh == INT32_MIN ||
+        (bpp != 24 && bpp != 32) || rd32(d + 30) != 0)
         return 0;
     top_down = sh < 0;
     w = (uint32_t)sw;
     h = (uint32_t)(top_down ? -sh : sh);
+    if ((uint64_t)w * h > CLI_MAX_PIXELS)
+        return 0;
     {
+        /* The pixel cap above keeps w * (bpp / 8) from wrapping a
+           32-bit stride, so the 64-bit bounds check below is exact. */
         uint32_t stride = ((w * (bpp / 8)) + 3u) & ~3u;
         uint8_t* rgba;
-        if ((size_t)data_off + (size_t)stride * h > len)
+        if ((uint64_t)data_off + (uint64_t)stride * h > len)
             return 0;
         rgba = (uint8_t*)malloc((size_t)w * h * 4);
         if (!rgba)
@@ -97,13 +109,19 @@ static int next_token(const char** p, const char* end, char* tok, size_t cap)
 {
     const char* s = *p;
     size_t n = 0;
-    while (s < end && (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n')) {
-        if (*s == '#') {
+    /* Skip whitespace and '#' comments, which the PPM format allows
+       wherever whitespace is allowed in the header. (An earlier
+       version tested for '#' inside a whitespace-only loop, so the
+       branch was unreachable and any commented PPM failed to load.) */
+    for (;;) {
+        while (s < end && (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n'))
+            s++;
+        if (s < end && *s == '#') {
             while (s < end && *s != '\n')
                 s++;
-        } else {
-            s++;
+            continue;
         }
+        break;
     }
     while (s < end && *s != ' ' && *s != '\t' && *s != '\r' && *s != '\n' && n + 1 < cap)
         tok[n++] = *s++;
@@ -136,12 +154,22 @@ static int load_ppm(const uint8_t* d, size_t len,
     maxv = (uint32_t)strtoul(tok, NULL, 10);
     if (w == 0 || h == 0 || maxv == 0 || maxv > 255)
         return 0;
+    if ((uint64_t)w * h > CLI_MAX_PIXELS)
+        return 0;
     rgba = (uint8_t*)malloc((size_t)w * h * 4);
     if (!rgba)
         return 0;
     if (binary) {
-        p++; /* single whitespace after maxval */
-        if ((size_t)(end - p) < (size_t)w * h * 3) {
+        /* Exactly one whitespace byte follows maxval, then the raster.
+           A file that ends here (or has no whitespace) is truncated:
+           advancing past the end would read out of bounds. Comments
+           between maxval and the raster are not supported. */
+        if (p >= end || (*p != ' ' && *p != '\t' && *p != '\r' && *p != '\n')) {
+            free(rgba);
+            return 0;
+        }
+        p++;
+        if ((uint64_t)(end - p) < (uint64_t)w * h * 3) {
             free(rgba);
             return 0;
         }
@@ -156,7 +184,10 @@ static int load_ppm(const uint8_t* d, size_t len,
             }
         }
     } else {
-        uint32_t i, n = w * h * 3;
+        /* size_t counters: with the pixel cap above, w*h*3 fits, but a
+           32-bit counter would wrap on huge headers and leave most of
+           the image uninitialized. */
+        size_t i, n = (size_t)w * h * 3;
         for (i = 0; i < n; i++) {
             if (!next_token(&p, end, tok, sizeof(tok))) {
                 free(rgba);
@@ -173,8 +204,58 @@ static int load_ppm(const uint8_t* d, size_t len,
     return 1;
 }
 
-/* Print the "text" field of the JSON, unescaping the common escapes. */
-static void print_text_field(const char* json)
+static int hex_val(char c)
+{
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (c >= 'a' && c <= 'f')
+        return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F')
+        return c - 'A' + 10;
+    return -1;
+}
+
+/* Write one Unicode code point as UTF-8. */
+static void fprint_utf8(FILE* out, uint32_t cp)
+{
+    if (cp < 0x80) {
+        fputc((int)cp, out);
+    } else if (cp < 0x800) {
+        fputc((int)(0xC0 | (cp >> 6)), out);
+        fputc((int)(0x80 | (cp & 0x3F)), out);
+    } else if (cp < 0x10000) {
+        fputc((int)(0xE0 | (cp >> 12)), out);
+        fputc((int)(0x80 | ((cp >> 6) & 0x3F)), out);
+        fputc((int)(0x80 | (cp & 0x3F)), out);
+    } else {
+        fputc((int)(0xF0 | (cp >> 18)), out);
+        fputc((int)(0x80 | ((cp >> 12) & 0x3F)), out);
+        fputc((int)(0x80 | ((cp >> 6) & 0x3F)), out);
+        fputc((int)(0x80 | (cp & 0x3F)), out);
+    }
+}
+
+/* Read four hex digits at p into *cp; 0 if any digit is not hex.
+   Never reads past the string's NUL: a short escape fails at the NUL. */
+static int read_hex4(const char* p, uint32_t* cp)
+{
+    int i;
+    uint32_t v = 0;
+    for (i = 0; i < 4; i++) {
+        int d = hex_val(p[i]);
+        if (d < 0)
+            return 0;
+        v = (v << 4) | (uint32_t)d;
+    }
+    *cp = v;
+    return 1;
+}
+
+/* Print the "text" field of the JSON, unescaping JSON escapes to UTF-8.
+   \uXXXX escapes (including surrogate pairs) become real UTF-8; an
+   earlier version printed them literally ("u00e9" for "é"). A malformed
+   escape is printed literally rather than dropping bytes. */
+static void print_text_field(const char* json, FILE* out)
 {
     const char* p = strstr(json, "\"text\":");
     if (!p)
@@ -187,14 +268,41 @@ static void print_text_field(const char* json)
         if (*p == '\\' && p[1]) {
             p++;
             switch (*p) {
-            case 'n': putchar('\n'); break;
-            case 't': putchar('\t'); break;
-            case 'r': putchar('\r'); break;
-            default: putchar(*p); break;
+            case 'n': fputc('\n', out); p++; break;
+            case 't': fputc('\t', out); p++; break;
+            case 'r': fputc('\r', out); p++; break;
+            case 'b': fputc('\b', out); p++; break;
+            case 'f': fputc('\f', out); p++; break;
+            case '/': fputc('/', out); p++; break;
+            case '\\': fputc('\\', out); p++; break;
+            case '"': fputc('"', out); p++; break;
+            case 'u': {
+                uint32_t cp;
+                p++;
+                if (!read_hex4(p, &cp)) {
+                    /* Not a valid escape: print the 'u' and let the
+                       following characters print literally. */
+                    fputc('u', out);
+                    break;
+                }
+                p += 4;
+                if (cp >= 0xD800 && cp <= 0xDBFF &&
+                    p[0] == '\\' && p[1] == 'u') {
+                    uint32_t lo;
+                    if (read_hex4(p + 2, &lo) &&
+                        lo >= 0xDC00 && lo <= 0xDFFF) {
+                        cp = 0x10000u + ((cp - 0xD800u) << 10) +
+                             (lo - 0xDC00u);
+                        p += 6;
+                    }
+                }
+                fprint_utf8(out, cp);
+                break;
             }
-            p++;
+            default: fputc(*p, out); p++; break;
+            }
         } else {
-            putchar(*p++);
+            fputc(*p++, out);
         }
     }
 }
@@ -270,7 +378,7 @@ int main(int argc, char** argv)
     if (want_json)
         printf("%s\n", json);
     else
-        print_text_field(json);
+        print_text_field(json, stdout);
     lenstext_free_string(json);
     lenstext_destroy(eng);
     return 0;
