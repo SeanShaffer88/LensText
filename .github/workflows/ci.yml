@@ -69,30 +69,58 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
+      # Resolve the vcpkg root ONCE and share it via GITHUB_ENV, so the
+      # Install and Configure steps cannot disagree. Round 3 resolved
+      # Configure to the Visual Studio-bundled vcpkg (VCPKG_ROOT), which
+      # has a toolchain file but no installed packages, while the Install
+      # step's PATH vcpkg put Tesseract in C:\vcpkg. Preference order:
+      # C:\vcpkg when it exists (the PATH vcpkg), then
+      # VCPKG_INSTALLATION_ROOT, then VCPKG_ROOT. The chosen root must
+      # contain both vcpkg.exe and the toolchain file.
+      - name: Resolve vcpkg root
+        shell: pwsh
+        run: |
+          $candidates = @()
+          if (Test-Path "C:\vcpkg") { $candidates += "C:\vcpkg" }
+          if ($env:VCPKG_INSTALLATION_ROOT) { $candidates += $env:VCPKG_INSTALLATION_ROOT }
+          if ($env:VCPKG_ROOT) { $candidates += $env:VCPKG_ROOT }
+          $root = $null
+          foreach ($c in $candidates) {
+            if ((Test-Path "$c\vcpkg.exe") -and
+                (Test-Path "$c\scripts\buildsystems\vcpkg.cmake")) {
+              $root = $c
+              break
+            }
+          }
+          if (-not $root) {
+            throw "no usable vcpkg root found (candidates: $($candidates -join ', '); VCPKG_INSTALLATION_ROOT='$env:VCPKG_INSTALLATION_ROOT', VCPKG_ROOT='$env:VCPKG_ROOT')"
+          }
+          Write-Host "Using vcpkg root: $root"
+          "LENSTEXT_VCPKG_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Install Tesseract via vcpkg
-        run: vcpkg install tesseract:x64-windows
+        shell: pwsh
+        run: |
+          & "$env:LENSTEXT_VCPKG_ROOT\vcpkg.exe" install tesseract:x64-windows
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg install failed with exit code $LASTEXITCODE" }
       - name: Fetch eng.traineddata
         shell: pwsh
         run: ./scripts/get-tessdata.ps1
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      # Resolve the vcpkg root inside pwsh: the GitHub expression
-      # ${{ env.VCPKG_INSTALLATION_ROOT }} expanded to empty on the runner,
-      # and an unquoted toolchain argument lost its .cmake suffix. Compute
-      # the path here, verify the toolchain file exists, and pass it quoted.
+      # Use the SAME resolved root as Install: quoted toolchain path from
+      # LENSTEXT_VCPKG_ROOT, the matching triplet, and a TESSERACT_ROOT
+      # hint pointing at that root's installed tree (CMakeLists already
+      # honours TESSERACT_ROOT for include/lib discovery).
       - name: Configure (Tesseract backend, vcpkg toolchain)
         shell: pwsh
         run: |
-          $root = $env:VCPKG_INSTALLATION_ROOT
-          if (-not $root) { $root = $env:VCPKG_ROOT }
-          if (-not $root) { $root = "C:\vcpkg" }
-          $root = $root -replace '\\', '/'
+          $root = $env:LENSTEXT_VCPKG_ROOT -replace '\\', '/'
           $toolchain = "$root/scripts/buildsystems/vcpkg.cmake"
           if (-not (Test-Path $toolchain)) {
-            throw "vcpkg toolchain file not found: $toolchain (VCPKG_INSTALLATION_ROOT='$env:VCPKG_INSTALLATION_ROOT', VCPKG_ROOT='$env:VCPKG_ROOT')"
+            throw "vcpkg toolchain file not found: $toolchain (LENSTEXT_VCPKG_ROOT='$env:LENSTEXT_VCPKG_ROOT')"
           }
-          cmake -S . -B build -A x64 -DLENSTEXT_WITH_TESSERACT=ON "-DCMAKE_TOOLCHAIN_FILE=$toolchain"
+          cmake -S . -B build -A x64 -DLENSTEXT_WITH_TESSERACT=ON "-DCMAKE_TOOLCHAIN_FILE=$toolchain" -DVCPKG_TARGET_TRIPLET=x64-windows "-DTESSERACT_ROOT=$root/installed/x64-windows"
           if ($LASTEXITCODE -ne 0) { throw "cmake configure failed with exit code $LASTEXITCODE" }
       - name: Build
         run: cmake --build build --config Release
