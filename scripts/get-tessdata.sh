@@ -9,13 +9,17 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 DEST="$ROOT/models/tessdata/eng.traineddata"
 mkdir -p "$ROOT/models/tessdata"
 TMP="$DEST.tmp"
-curl -fL --retry 3 --retry-delay 2 -o "$TMP" "$URL"
+curl -fL --retry 3 --retry-delay 2 --max-time 300 -o "$TMP" "$URL"
 if command -v sha256sum >/dev/null 2>&1; then
     echo "$SHA256  $TMP" | sha256sum -c -
 elif command -v shasum >/dev/null 2>&1; then
     echo "$SHA256  $TMP" | shasum -a 256 -c -
 else
-    echo "warning: no sha256 tool found, skipping checksum verification" >&2
+    # Never install an unverified model: the checksum is the whole
+    # point of this script, and a warning is easy to miss in CI logs.
+    echo "error: no sha256sum or shasum found, cannot verify download" >&2
+    rm -f "$TMP"
+    exit 1
 fi
 mv "$TMP" "$DEST"
 echo "Installed $DEST"

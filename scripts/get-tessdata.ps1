@@ -9,7 +9,7 @@ $dir = Join-Path $root "models\tessdata"
 $dest = Join-Path $dir "eng.traineddata"
 New-Item -ItemType Directory -Force $dir | Out-Null
 $tmp = "$dest.tmp"
-Invoke-WebRequest -Uri $url -OutFile $tmp
+Invoke-WebRequest -Uri $url -OutFile $tmp -TimeoutSec 300
 $actual = (Get-FileHash $tmp -Algorithm SHA256).Hash.ToLower()
 if ($actual -ne $sha256) {
     Remove-Item $tmp
