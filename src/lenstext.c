@@ -12,7 +12,7 @@
 #define LENSTEXT_TLS _Thread_local
 #endif
 
-#define LENSTEXT_VERSION_STRING "1.0.0"
+#define LENSTEXT_VERSION_STRING "1.1.0"
 #define LENSTEXT_ERR_BUF 2048
 
 extern const LenstextBackend lenstext_backend_stub;
