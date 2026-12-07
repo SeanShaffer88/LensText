@@ -6,6 +6,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 
 option(LENSTEXT_WITH_TESSERACT "Build the Tesseract OCR backend instead of the stub" OFF)
 option(LENSTEXT_BUILD_TESTS "Build tests and example host" ON)
+option(LENSTEXT_BUILD_TOOLS "Build lenstext-cli and lenstext-bench" ON)
 option(LENSTEXT_STATIC_CRT "Use static MSVC runtime (/MT) on Windows" ON)
 
 if(MSVC AND LENSTEXT_STATIC_CRT)
@@ -20,17 +21,43 @@ set(LENSTEXT_CORE_SOURCES
 )
 
 if(LENSTEXT_WITH_TESSERACT)
-    find_path(TESSERACT_INCLUDE_DIR tesseract/capi.h)
-    find_library(TESSERACT_LIBRARY NAMES tesseract libtesseract)
-    find_library(LEPTONICA_LIBRARY NAMES lept leptonica)
+    # Discovery order: explicit -D variables, TESSERACT_ROOT / vcpkg
+    # toolchain hints, CMake config packages, then pkg-config.
+    if(DEFINED TESSERACT_ROOT AND NOT TESSERACT_INCLUDE_DIR)
+        set(_lt_hints ${TESSERACT_ROOT})
+    endif()
+    if(DEFINED ENV{VCPKG_ROOT})
+        list(APPEND _lt_hints "$ENV{VCPKG_ROOT}/installed/${VCPKG_TARGET_TRIPLET}")
+    endif()
+    find_path(TESSERACT_INCLUDE_DIR tesseract/capi.h HINTS ${_lt_hints})
+    find_library(TESSERACT_LIBRARY NAMES tesseract libtesseract HINTS ${_lt_hints})
+    find_library(LEPTONICA_LIBRARY NAMES lept leptonica HINTS ${_lt_hints})
+    if(NOT TESSERACT_INCLUDE_DIR OR NOT TESSERACT_LIBRARY OR NOT LEPTONICA_LIBRARY)
+        find_package(PkgConfig QUIET)
+        if(PkgConfig_FOUND)
+            pkg_check_modules(TESSERACT_PC QUIET tesseract)
+            pkg_check_modules(LEPTONICA_PC QUIET lept)
+            if(TESSERACT_PC_FOUND AND NOT TESSERACT_INCLUDE_DIR)
+                set(TESSERACT_INCLUDE_DIR ${TESSERACT_PC_INCLUDE_DIRS})
+            endif()
+            if(TESSERACT_PC_FOUND AND NOT TESSERACT_LIBRARY)
+                set(TESSERACT_LIBRARY ${TESSERACT_PC_LIBRARIES})
+            endif()
+            if(LEPTONICA_PC_FOUND AND NOT LEPTONICA_LIBRARY)
+                set(LEPTONICA_LIBRARY ${LEPTONICA_PC_LIBRARIES})
+            endif()
+        endif()
+    endif()
     if(NOT TESSERACT_INCLUDE_DIR OR NOT TESSERACT_LIBRARY OR NOT LEPTONICA_LIBRARY)
         message(FATAL_ERROR
-            "LENSTEXT_WITH_TESSERACT=ON requires tesseract/capi.h, libtesseract and leptonica. "
-            "Set TESSERACT_INCLUDE_DIR, TESSERACT_LIBRARY, LEPTONICA_LIBRARY.")
+            "LENSTEXT_WITH_TESSERACT=ON but Tesseract/Leptonica were not found.\n"
+            "Install them one of these ways (see docs/BUILDING.md):\n"
+            "  Linux:  sudo apt install libtesseract-dev libleptonica-dev\n"
+            "  Windows: vcpkg install tesseract:x64-windows, then pass "
+            "-DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake\n"
+            "  Manual: -DTESSERACT_INCLUDE_DIR=... -DTESSERACT_LIBRARY=... "
+            "-DLEPTONICA_LIBRARY=... (or -DTESSERACT_ROOT=<prefix>)")
     endif()
-    set(LENSTEXT_ENGINE_SOURCES src/engine_tesseract.c)
-    set(LENSTEXT_ENGINE_DEFS LENSTEXT_ENGINE_TESSERACT)
-    set(LENSTEXT_ENGINE_LIBS ${TESSERACT_LIBRARY} ${LEPTONICA_LIBRARY})
 else()
     set(LENSTEXT_ENGINE_SOURCES src/engine_stub.c)
     set(LENSTEXT_ENGINE_DEFS "")
@@ -79,6 +106,11 @@ if(LENSTEXT_BUILD_TESTS)
     target_link_libraries(test_unit PRIVATE lenstext_static)
     add_test(NAME unit COMMAND test_unit)
 
+    add_executable(test_fixtures tests/test_fixtures.c)
+    target_include_directories(test_fixtures PRIVATE include src tests)
+    target_link_libraries(test_fixtures PRIVATE lenstext_static)
+    add_test(NAME fixtures COMMAND test_fixtures)
+
     add_executable(fuzz_test tests/fuzz_test.c)
     target_include_directories(fuzz_test PRIVATE include)
     target_link_libraries(fuzz_test PRIVATE lenstext_static)
@@ -90,4 +122,14 @@ if(LENSTEXT_BUILD_TESTS)
     if(NOT WIN32)
         target_link_libraries(example_snipit_hook PRIVATE dl)
     endif()
+endif()
+
+if(LENSTEXT_BUILD_TOOLS)
+    add_executable(lenstext-cli tools/lenstext-cli.c)
+    target_include_directories(lenstext-cli PRIVATE include)
+    target_link_libraries(lenstext-cli PRIVATE lenstext_static)
+
+    add_executable(lenstext-bench tools/lenstext-bench.c)
+    target_include_directories(lenstext-bench PRIVATE include)
+    target_link_libraries(lenstext-bench PRIVATE lenstext_static)
 endif()
