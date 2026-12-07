@@ -173,6 +173,13 @@ int lenstext_preprocess_rgba(
             for (i = 0; i < gw * gh; i++)
                 gray[i] = (uint8_t)(255 - gray[i]);
         }
+        /* Upscale small captures: Tesseract's LSTM is unreliable on
+           ~20 px glyphs. A 41 px tall dark-mode capture (21 px glyphs)
+           read "OPEN" as "OPEM" while the same text on a light
+           background barely passed; a 2x bilinear upscale (glyphs to
+           ~42 px) reads both correctly at every page-segmentation
+           mode. Heights are the padded capture height, so the 2x tier
+           extends to < 64 to cover typical single-line UI captures. */
         if (gh < 16) {
             uint8_t* up = NULL;
             uint32_t uw, uh;
@@ -182,7 +189,7 @@ int lenstext_preprocess_rgba(
                 gw = uw;
                 gh = uh;
             }
-        } else if (gh < 32) {
+        } else if (gh < 64) {
             uint8_t* up = NULL;
             uint32_t uw, uh;
             if (upscale_bilinear(gray, gw, gh, 2, &up, &uw, &uh)) {

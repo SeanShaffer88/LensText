@@ -1,0 +1,129 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  linux-stub:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure (stub backend)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build -j
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+      - name: ABI export guard
+        run: sh scripts/check-exports.sh build/liblenstext.so
+
+  linux-tesseract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Tesseract and Leptonica
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libtesseract-dev libleptonica-dev
+      - name: Fetch eng.traineddata
+        run: sh scripts/get-tessdata.sh
+      - name: Configure (Tesseract backend)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DLENSTEXT_WITH_TESSERACT=ON
+      - name: Build
+        run: cmake --build build -j
+      - name: Test (fixture OCR assertions run with the model present)
+        env:
+          LENSTEXT_TESSDATA_DIR: ${{ github.workspace }}/models/tessdata
+        run: ctest --test-dir build --output-on-failure
+      - name: ABI export guard
+        run: sh scripts/check-exports.sh build/liblenstext.so
+
+  windows-stub:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure (stub backend, MSVC)
+        run: cmake -S . -B build -A x64
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+      # Puts dumpbin.exe etc. on PATH; check-exports.ps1 also locates
+      # dumpbin itself via vswhere as a fallback.
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: ABI export guard
+        shell: pwsh
+        run: ./scripts/check-exports.ps1 build/Release/lenstext.dll
+
+  # Full gate: this job builds and tests the Windows Tesseract
+  # backend, so it blocks like the other jobs. It used to be
+  # continue-on-error while the vcpkg route was being fixed; it is
+  # green now, and a future vcpkg breakage should block the PR that
+  # hits it rather than merging with a silently red Windows build.
+  windows-tesseract:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Resolve the vcpkg root ONCE and share it via GITHUB_ENV, so the
+      # Install and Configure steps cannot disagree. Round 3 resolved
+      # Configure to the Visual Studio-bundled vcpkg (VCPKG_ROOT), which
+      # has a toolchain file but no installed packages, while the Install
+      # step's PATH vcpkg put Tesseract in C:\vcpkg. Preference order:
+      # C:\vcpkg when it exists (the PATH vcpkg), then
+      # VCPKG_INSTALLATION_ROOT, then VCPKG_ROOT. The chosen root must
+      # contain both vcpkg.exe and the toolchain file.
+      - name: Resolve vcpkg root
+        shell: pwsh
+        run: |
+          $candidates = @()
+          if (Test-Path "C:\vcpkg") { $candidates += "C:\vcpkg" }
+          if ($env:VCPKG_INSTALLATION_ROOT) { $candidates += $env:VCPKG_INSTALLATION_ROOT }
+          if ($env:VCPKG_ROOT) { $candidates += $env:VCPKG_ROOT }
+          $root = $null
+          foreach ($c in $candidates) {
+            if ((Test-Path "$c\vcpkg.exe") -and
+                (Test-Path "$c\scripts\buildsystems\vcpkg.cmake")) {
+              $root = $c
+              break
+            }
+          }
+          if (-not $root) {
+            throw "no usable vcpkg root found (candidates: $($candidates -join ', '); VCPKG_INSTALLATION_ROOT='$env:VCPKG_INSTALLATION_ROOT', VCPKG_ROOT='$env:VCPKG_ROOT')"
+          }
+          Write-Host "Using vcpkg root: $root"
+          "LENSTEXT_VCPKG_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Install Tesseract via vcpkg
+        shell: pwsh
+        run: |
+          & "$env:LENSTEXT_VCPKG_ROOT\vcpkg.exe" install tesseract:x64-windows
+          if ($LASTEXITCODE -ne 0) { throw "vcpkg install failed with exit code $LASTEXITCODE" }
+      - name: Fetch eng.traineddata
+        shell: pwsh
+        run: ./scripts/get-tessdata.ps1
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      # Use the SAME resolved root as Install: quoted toolchain path from
+      # LENSTEXT_VCPKG_ROOT, the matching triplet, and a TESSERACT_ROOT
+      # hint pointing at that root's installed tree (CMakeLists already
+      # honours TESSERACT_ROOT for include/lib discovery).
+      - name: Configure (Tesseract backend, vcpkg toolchain)
+        shell: pwsh
+        run: |
+          $root = $env:LENSTEXT_VCPKG_ROOT -replace '\\', '/'
+          $toolchain = "$root/scripts/buildsystems/vcpkg.cmake"
+          if (-not (Test-Path $toolchain)) {
+            throw "vcpkg toolchain file not found: $toolchain (LENSTEXT_VCPKG_ROOT='$env:LENSTEXT_VCPKG_ROOT')"
+          }
+          cmake -S . -B build -A x64 -DLENSTEXT_WITH_TESSERACT=ON "-DCMAKE_TOOLCHAIN_FILE=$toolchain" -DVCPKG_TARGET_TRIPLET=x64-windows "-DTESSERACT_ROOT=$root/installed/x64-windows"
+          if ($LASTEXITCODE -ne 0) { throw "cmake configure failed with exit code $LASTEXITCODE" }
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Test
+        env:
+          LENSTEXT_TESSDATA_DIR: ${{ github.workspace }}/models/tessdata
+        run: ctest --test-dir build -C Release --output-on-failure

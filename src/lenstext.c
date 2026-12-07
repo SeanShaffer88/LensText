@@ -13,7 +13,7 @@
 #endif
 
 #define LENSTEXT_VERSION_STRING "1.0.0"
-#define LENSTEXT_ERR_BUF 512
+#define LENSTEXT_ERR_BUF 2048
 
 extern const LenstextBackend lenstext_backend_stub;
 #if defined(LENSTEXT_ENGINE_TESSERACT)
@@ -27,6 +27,7 @@ struct LenstextEngine {
     char* model_dir;
     int enable_preprocessing;
     int thread_count;
+    uint32_t flags;
 };
 
 static LENSTEXT_TLS char g_last_error[LENSTEXT_ERR_BUF];
@@ -103,6 +104,12 @@ LENSTEXT_API LenstextStatus lenstext_create(
     eng->backend = backend;
     eng->enable_preprocessing = config ? config->enable_preprocessing : 1;
     eng->thread_count = config ? config->thread_count : 0;
+    /* flags was appended after 1.0; honour struct_size so a caller with an
+       older, smaller struct is never read past the fields it filled in. */
+    eng->flags = 0;
+    if (config && config->struct_size >=
+            offsetof(LenstextConfig, flags) + sizeof(config->flags))
+        eng->flags = config->flags;
     eng->language = dup_str(config ? config->language : NULL);
     eng->model_dir = dup_str(config ? config->model_dir : NULL);
     if ((config && config->language && !eng->language) ||
@@ -112,7 +119,7 @@ LENSTEXT_API LenstextStatus lenstext_create(
         return LENSTEXT_ERR_OUT_OF_MEMORY;
     }
     rc = backend->init(&eng->backend_ctx, eng->model_dir, eng->language,
-                       eng->thread_count, eng->enable_preprocessing);
+                       eng->thread_count, eng->enable_preprocessing, eng->flags);
     if (rc != LENSTEXT_OK) {
         lenstext_destroy(eng);
         if (g_last_error[0] == '\0')

@@ -56,6 +56,36 @@ static void test_preprocess(void)
         }
     }
 
+    {
+        /* Regression test for the dark_mode OCR failure: a 41 px tall
+           capture (the fixture height, 21 px glyphs + padding) must be
+           upscaled 2x, and a tall capture must be left alone. */
+        uint8_t line[20 * 41 * 4];
+        uint8_t tall[20 * 70 * 4];
+        memset(line, 0, sizeof(line));
+        memset(tall, 0, sizeof(tall));
+        for (int i = 0; i < 20 * 41; i++)
+            line[i * 4 + 3] = 255;
+        for (int i = 0; i < 20 * 70; i++)
+            tall[i * 4 + 3] = 255;
+        ok = lenstext_preprocess_rgba(line, 20, 41, 0, 1, &img);
+        CHECK(ok, "preprocess accepts 41px-tall dark line");
+        if (ok) {
+            CHECK(img.width == 20 * 2 + 16 && img.height == 41 * 2 + 16,
+                  "height < 64 upscaled 2x");
+            CHECK(img.gray[(size_t)9 * img.width + 9] == 255,
+                  "41px dark line inverted to light");
+            lenstext_gray_free(&img);
+        }
+        ok = lenstext_preprocess_rgba(tall, 20, 70, 0, 1, &img);
+        CHECK(ok, "preprocess accepts 70px-tall dark image");
+        if (ok) {
+            CHECK(img.width == 20 + 16 && img.height == 70 + 16,
+                  "height >= 64 not upscaled");
+            lenstext_gray_free(&img);
+        }
+    }
+
     CHECK(!lenstext_preprocess_rgba(NULL, 2, 2, 0, 0, &img), "NULL pixels rejected");
     CHECK(!lenstext_preprocess_rgba(rgba, 0, 2, 0, 0, &img), "zero width rejected");
     CHECK(!lenstext_preprocess_rgba(rgba, 2, 2, 4, 0, &img), "stride < w*4 rejected");
@@ -88,6 +118,48 @@ static void test_json(void)
     lenstext_jw_free(&w);
     lenstext_jw_free(&w);
     CHECK(1, "double jw_free safe");
+}
+
+static void test_json_escaping(void)
+{
+    LenstextJsonWriter w;
+    char* s;
+
+    /* Every short escape, the \u00XX range, and DEL (0x7F, which JSON
+       allows raw and the writer passes through). */
+    lenstext_jw_init(&w);
+    lenstext_jw_cstr(&w, "a\bb\fc\rd\x1f" "e\x7f" "f");
+    s = lenstext_jw_steal(&w);
+    CHECK(s != NULL, "json escaping produces output");
+    if (s) {
+        CHECK(strstr(s, "\\b") && strstr(s, "\\f") && strstr(s, "\\r") &&
+              strstr(s, "\\u001f"), "json escapes \\b \\f \\r and control chars");
+        CHECK(strchr(s, '\x7f') != NULL, "json passes DEL (0x7F) through raw");
+        free(s);
+    }
+
+    /* Invalid UTF-8 must fail the whole writer, so steal returns NULL
+       instead of a truncated string with no closing quote. */
+    lenstext_jw_init(&w);
+    lenstext_jw_str(&w, "{\"a\":");
+    CHECK(lenstext_jw_cstr(&w, "bad \xFF utf8") == 0, "json rejects invalid UTF-8");
+    s = lenstext_jw_steal(&w);
+    CHECK(s == NULL, "invalid UTF-8 fails the writer (steal returns NULL)");
+    free(s);
+
+    /* NULL string serializes as JSON null. */
+    lenstext_jw_init(&w);
+    lenstext_jw_cstr(&w, NULL);
+    s = lenstext_jw_steal(&w);
+    CHECK(s && strcmp(s, "null") == 0, "json NULL string -> null");
+    free(s);
+
+    /* Empty string serializes as "". */
+    lenstext_jw_init(&w);
+    lenstext_jw_cstr(&w, "");
+    s = lenstext_jw_steal(&w);
+    CHECK(s && strcmp(s, "\"\"") == 0, "json empty string -> \"\"");
+    free(s);
 }
 
 static void test_utf8(void)
@@ -123,6 +195,25 @@ static void test_abi(void)
     CHECK(st == LENSTEXT_ERR_INVALID_ARG, "ocr_rgba(NULL engine) -> INVALID_ARG");
 
     lenstext_destroy(eng);
+
+    /* A caller built against the pre-flags header passes a smaller
+       struct_size; create must not read the appended flags field. */
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.struct_size = sizeof(cfg) - sizeof(cfg.flags);
+    eng = NULL;
+    st = lenstext_create(&cfg, &eng);
+    CHECK(st == LENSTEXT_OK && eng != NULL, "create with pre-flags struct_size");
+    lenstext_destroy(eng);
+
+    /* The opt-in word flag is accepted (stub ignores the output level). */
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.struct_size = sizeof(cfg);
+    cfg.flags = LENSTEXT_FLAG_INCLUDE_WORDS;
+    eng = NULL;
+    st = lenstext_create(&cfg, &eng);
+    CHECK(st == LENSTEXT_OK && eng != NULL, "create with LENSTEXT_FLAG_INCLUDE_WORDS");
+    lenstext_destroy(eng);
+
     lenstext_destroy(NULL);
     lenstext_free_string(NULL);
     CHECK(strcmp(lenstext_version(), "1.0.0") == 0, "version is 1.0.0");
@@ -132,6 +223,7 @@ int main(void)
 {
     test_preprocess();
     test_json();
+    test_json_escaping();
     test_utf8();
     test_abi();
     printf(failures ? "UNIT: %d FAILURES\n" : "UNIT: ALL PASS\n", failures);

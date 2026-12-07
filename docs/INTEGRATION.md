@@ -49,3 +49,10 @@ Test at 125%, 150%, and 200% scaling.
 
 See `integration/example_snipit_hook.c` for a complete minimal host and
 `integration/README-integration.md` for the packaged layout.
+
+## Engine lifetime
+
+Create the engine once (lazily, on the first capture) and keep it for
+the life of the process. One engine per thread, never shared across
+threads. Destroy it on shutdown, before the DLL is unloaded. See the
+"Engine lifetime" section of [ABI.md](ABI.md) for the full guidance.

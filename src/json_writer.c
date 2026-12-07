@@ -65,8 +65,12 @@ int lenstext_jw_cstr(LenstextJsonWriter* w, const char* s)
     if (!s)
         return lenstext_jw_raw(w, "null", 4);
     len = strlen(s);
-    if (!lenstext_utf8_valid((const uint8_t*)s, len))
+    if (!lenstext_utf8_valid((const uint8_t*)s, len)) {
+        /* Mark the whole writer failed: otherwise lenstext_jw_steal would
+           hand back a truncated string with no closing quote. */
+        w->failed = 1;
         return 0;
+    }
     if (!lenstext_jw_raw(w, "\"", 1))
         return 0;
     for (i = 0; i < len; i++) {

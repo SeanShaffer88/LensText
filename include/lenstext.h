@@ -5,7 +5,9 @@
 #include <stddef.h>
 
 #ifdef _WIN32
-  #ifdef LENSTEXT_BUILD
+  #if defined(LENSTEXT_STATIC)
+    #define LENSTEXT_API
+  #elif defined(LENSTEXT_BUILD)
     #define LENSTEXT_API __declspec(dllexport)
   #else
     #define LENSTEXT_API __declspec(dllimport)
@@ -30,12 +32,18 @@ typedef enum {
     LENSTEXT_ERR_UNSUPPORTED = 6
 } LenstextStatus;
 
+/* Opt-in output flags for LenstextConfig.flags (append-only, ABI-safe). */
+#define LENSTEXT_FLAG_INCLUDE_WORDS 0x00000001u
+
 typedef struct {
     uint32_t struct_size;
     const char* language;
     const char* model_dir;
     int32_t   enable_preprocessing;
     int32_t   thread_count;
+    /* Appended after 1.0: only read when struct_size covers this field.
+       Older callers that pass a smaller struct_size get the default (0). */
+    uint32_t  flags;
 } LenstextConfig;
 
 LENSTEXT_API LenstextStatus lenstext_create(

@@ -13,8 +13,10 @@ src/                        ABI shell, preprocessing, JSON writer, UTF-8, engine
   engine_stub.c             ABI-verification backend (default build)
 integration/                Snipit loader + example host + README
 tests/                      host stub, unit tests, fuzz test
-docs/                       ABI.md, INTEGRATION.md, BUILDING.md
-models/tessdata/            Place *.traineddata model files here
+docs/                       ABI.md, INTEGRATION.md, BUILDING.md, PERFORMANCE.md
+models/tessdata/            Model files live here (fetched, not committed)
+tools/                      lenstext-cli and lenstext-bench
+scripts/                    get-tessdata and the ABI export guard
 CMakeLists.txt
 ```
 
@@ -25,8 +27,37 @@ cmake -S . -B build && cmake --build build && ctest --test-dir build
 ```
 
 Production build with Tesseract: see [docs/BUILDING.md](docs/BUILDING.md).
+Get the English model with `scripts/get-tessdata.sh` (or `.ps1` on Windows).
 Snipit integration: see [docs/INTEGRATION.md](docs/INTEGRATION.md) and
 [integration/README-integration.md](integration/README-integration.md).
+
+Try it without Snipit: build, then run
+`lenstext-cli [--json] image.bmp` (BMP and PPM input) or `lenstext-bench`.
+
+## Project status
+
+Early. The C ABI is stable and append-only. The stub backend is
+complete. The Tesseract backend works on Linux. The Windows Tesseract
+build passes in CI on Linux and Windows. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Performance
+
+Measured numbers and how to reproduce them: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+
+## Limitations
+
+- One engine is single-threaded. Do not call OCR on one engine from
+  two threads at once. Use one engine per thread.
+- Tesseract is good at clear printed text. It is weak on tiny text,
+  handwriting, and busy photos. UI text at normal size works best.
+- LensText does no DPI scaling. The host must pass physical pixels.
+  Small captures are upscaled by preprocessing, but text under about
+  10 pixels tall will still read poorly.
+- Memory use grows with image size. A 1920x1080 capture needs a few
+  tens of megabytes while it is processed. Engines hold their model
+  in memory for their whole life.
+- Only line-level blocks are on by default. Word-level output is
+  opt-in (see [docs/ABI.md](docs/ABI.md)).
 
 ## ABI in one glance
 
