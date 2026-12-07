@@ -77,14 +77,23 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-      # The toolchain path must use the GitHub Actions expression so it is
-      # substituted before the shell runs; a literal $env: reference inside
-      # this folded run block was passed to cmake unexpanded.
+      # Resolve the vcpkg root inside pwsh: the GitHub expression
+      # ${{ env.VCPKG_INSTALLATION_ROOT }} expanded to empty on the runner,
+      # and an unquoted toolchain argument lost its .cmake suffix. Compute
+      # the path here, verify the toolchain file exists, and pass it quoted.
       - name: Configure (Tesseract backend, vcpkg toolchain)
-        run: >
-          cmake -S . -B build -A x64
-          -DLENSTEXT_WITH_TESSERACT=ON
-          -DCMAKE_TOOLCHAIN_FILE=${{ env.VCPKG_INSTALLATION_ROOT }}/scripts/buildsystems/vcpkg.cmake
+        shell: pwsh
+        run: |
+          $root = $env:VCPKG_INSTALLATION_ROOT
+          if (-not $root) { $root = $env:VCPKG_ROOT }
+          if (-not $root) { $root = "C:\vcpkg" }
+          $root = $root -replace '\\', '/'
+          $toolchain = "$root/scripts/buildsystems/vcpkg.cmake"
+          if (-not (Test-Path $toolchain)) {
+            throw "vcpkg toolchain file not found: $toolchain (VCPKG_INSTALLATION_ROOT='$env:VCPKG_INSTALLATION_ROOT', VCPKG_ROOT='$env:VCPKG_ROOT')"
+          }
+          cmake -S . -B build -A x64 -DLENSTEXT_WITH_TESSERACT=ON "-DCMAKE_TOOLCHAIN_FILE=$toolchain"
+          if ($LASTEXITCODE -ne 0) { throw "cmake configure failed with exit code $LASTEXITCODE" }
       - name: Build
         run: cmake --build build --config Release
       - name: Test
