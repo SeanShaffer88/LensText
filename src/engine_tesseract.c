@@ -18,6 +18,7 @@
 #include <windows.h>
 #else
 #include <time.h>
+#include <unistd.h>
 #endif
 
 typedef struct {
@@ -25,6 +26,7 @@ typedef struct {
     char* language;
     char* model_dir;
     int enable_preprocessing;
+    uint32_t flags;
 } TesseractCtx;
 
 static long long now_ms(void)
@@ -73,52 +75,105 @@ static int file_exists(const char* path)
     return 0;
 }
 
-static const char* resolve_model_dir(const char* configured)
+/* Model discovery. Candidates are tried in order; the first directory
+   that actually contains <language>.traineddata wins. The full list is
+   reported in lenstext_last_error() when no candidate has the model. */
+#define MAX_MODEL_CANDIDATES 8
+#define MODEL_PATH_LEN 1024
+
+static int add_candidate(char out[][MODEL_PATH_LEN], int n, const char* dir)
 {
+    if (!dir || !*dir || n >= MAX_MODEL_CANDIDATES)
+        return n;
+    snprintf(out[n], MODEL_PATH_LEN, "%s", dir);
+    return n + 1;
+}
+
+static int collect_model_candidates(const char* configured,
+                                    char out[][MODEL_PATH_LEN])
+{
+    int n = 0;
     const char* env;
-    if (configured && *configured)
-        return configured;
+    n = add_candidate(out, n, configured);
+    env = getenv("LENSTEXT_TESSDATA_DIR");
+    n = add_candidate(out, n, env);
     env = getenv("LENSTEXT_MODEL_DIR");
-    if (env && *env)
-        return env;
-    return "tessdata";
+    n = add_candidate(out, n, env);
+    n = add_candidate(out, n, "models/tessdata");
+    n = add_candidate(out, n, "tessdata");
+#if defined(_WIN32)
+    {
+        char exe[MODEL_PATH_LEN];
+        DWORD len = GetModuleFileNameA(NULL, exe, sizeof(exe));
+        if (len > 0 && len < sizeof(exe)) {
+            char* slash = strrchr(exe, '\\');
+            char adj[MODEL_PATH_LEN];
+            if (slash) {
+                *slash = '\0';
+                snprintf(adj, sizeof(adj), "%s\\tessdata", exe);
+                n = add_candidate(out, n, adj);
+            }
+        }
+    }
+#else
+    {
+        char exe[MODEL_PATH_LEN];
+        ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+        if (len > 0) {
+            char* slash;
+            char adj[MODEL_PATH_LEN];
+            exe[len] = '\0';
+            slash = strrchr(exe, '/');
+            if (slash) {
+                *slash = '\0';
+                snprintf(adj, sizeof(adj), "%s/tessdata", exe);
+                n = add_candidate(out, n, adj);
+            }
+        }
+    }
+#endif
+    return n;
 }
 
 static int tess_init(void** ctx, const char* model_dir, const char* language,
-                     int thread_count, int enable_preprocessing)
+                     int thread_count, int enable_preprocessing, uint32_t flags)
 {
     TesseractCtx* c;
-    const char* dir;
     const char* lang;
-    char* model_file;
+    char candidates[MAX_MODEL_CANDIDATES][MODEL_PATH_LEN];
+    int ncand, i, found = -1;
+    char lang_file[64];
     TessBaseAPI* api;
 
-    dir = resolve_model_dir(model_dir);
     lang = (language && *language) ? language : "eng";
-
-    model_file = NULL;
-    {
-        size_t n = strlen(lang) + strlen(".traineddata") + 1;
-        char* lang_file = (char*)malloc(n);
-        if (!lang_file) {
-            lenstext_set_error("tesseract: out of memory resolving model path");
-            return LENSTEXT_ERR_OUT_OF_MEMORY;
+    snprintf(lang_file, sizeof(lang_file), "%s.traineddata", lang);
+    ncand = collect_model_candidates(model_dir, candidates);
+    for (i = 0; i < ncand; i++) {
+        char* path = join_path(candidates[i], lang_file);
+        if (path && file_exists(path)) {
+            found = i;
+            free(path);
+            break;
         }
-        snprintf(lang_file, n, "%s.traineddata", lang);
-        model_file = join_path(dir, lang_file);
-        free(lang_file);
+        free(path);
     }
-    if (!model_file) {
-        lenstext_set_error("tesseract: out of memory resolving model path");
-        return LENSTEXT_ERR_OUT_OF_MEMORY;
-    }
-    if (!file_exists(model_file)) {
-        lenstext_set_error("tesseract: model file not found: %s",
-                           model_file ? model_file : "<unresolved>");
-        free(model_file);
+    if (found < 0) {
+        char searched[MODEL_PATH_LEN * 2];
+        size_t off = 0;
+        searched[0] = '\0';
+        for (i = 0; i < ncand && off < sizeof(searched); i++) {
+            int w = snprintf(searched + off, sizeof(searched) - off,
+                             "%s%s", i ? "; " : "", candidates[i]);
+            if (w < 0)
+                break;
+            off += (size_t)w;
+        }
+        lenstext_set_error(
+            "tesseract: model file '%s' not found; searched paths (in order): %s. "
+            "Set LenstextConfig.model_dir or LENSTEXT_TESSDATA_DIR, or run scripts/get-tessdata.",
+            lang_file, searched);
         return LENSTEXT_ERR_MODEL_MISSING;
     }
-    free(model_file);
 
     api = TessBaseAPICreate();
     if (!api) {
@@ -127,8 +182,8 @@ static int tess_init(void** ctx, const char* model_dir, const char* language,
     }
     if (thread_count > 0)
         TessBaseAPISetVariable(api, "OMP_THREAD_LIMIT", "1");
-    if (TessBaseAPIInit3(api, dir, lang) != 0) {
-        lenstext_set_error("tesseract: TessBaseAPIInit3 failed for dir '%s' lang '%s'", dir, lang);
+    if (TessBaseAPIInit3(api, candidates[found], lang) != 0) {
+        lenstext_set_error("tesseract: TessBaseAPIInit3 failed for dir '%s' lang '%s'", candidates[found], lang);
         TessBaseAPIDelete(api);
         return LENSTEXT_ERR_ENGINE_INIT;
     }
@@ -141,10 +196,11 @@ static int tess_init(void** ctx, const char* model_dir, const char* language,
     }
     c->api = api;
     c->enable_preprocessing = enable_preprocessing;
+    c->flags = flags;
     {
         size_t n = strlen(lang) + 1;
         c->language = (char*)malloc(n);
-        n = strlen(dir) + 1;
+        n = strlen(candidates[found]) + 1;
         c->model_dir = (char*)malloc(n);
         if (!c->language || !c->model_dir) {
             free(c->language);
@@ -155,7 +211,7 @@ static int tess_init(void** ctx, const char* model_dir, const char* language,
             return LENSTEXT_ERR_OUT_OF_MEMORY;
         }
         memcpy(c->language, lang, strlen(lang) + 1);
-        memcpy(c->model_dir, dir, strlen(dir) + 1);
+        memcpy(c->model_dir, candidates[found], strlen(candidates[found]) + 1);
     }
     *ctx = c;
     return LENSTEXT_OK;
@@ -204,6 +260,45 @@ static char* build_json(TesseractCtx* c, const char* text,
             } while (TessResultIteratorNext(iter, RIL_TEXTLINE));
         }
         TessResultIteratorDelete(iter);
+    }
+
+    /* Opt-in word level (LENSTEXT_FLAG_INCLUDE_WORDS): an extra "words"
+       array. The existing "blocks" (line level) schema is unchanged. */
+    if (c->flags & LENSTEXT_FLAG_INCLUDE_WORDS) {
+        TessResultIterator* witer;
+        int wfirst = 1;
+        lenstext_jw_str(&w, "],\"words\":[");
+        witer = TessBaseAPIGetIterator(c->api);
+        if (witer) {
+            TessResultIteratorBegin(witer);
+            do {
+                char* word = TessResultIteratorGetUTF8Text(witer, RIL_WORD);
+                int x1 = 0, y1 = 0, x2 = 0, y2 = 0;
+                float wconf;
+                if (!word)
+                    continue;
+                wconf = TessResultIteratorConfidence(witer);
+                TessResultIteratorBoundingBox(witer, RIL_WORD, &x1, &y1, &x2, &y2);
+                if (!wfirst)
+                    lenstext_jw_str(&w, ",");
+                wfirst = 0;
+                lenstext_jw_str(&w, "{\"text\":");
+                lenstext_jw_cstr(&w, word);
+                lenstext_jw_str(&w, ",\"bbox\":{\"x\":");
+                lenstext_jw_int(&w, x1);
+                lenstext_jw_str(&w, ",\"y\":");
+                lenstext_jw_int(&w, y1);
+                lenstext_jw_str(&w, ",\"w\":");
+                lenstext_jw_int(&w, x2 - x1);
+                lenstext_jw_str(&w, ",\"h\":");
+                lenstext_jw_int(&w, y2 - y1);
+                lenstext_jw_str(&w, "},\"confidence\":");
+                lenstext_jw_double(&w, wconf);
+                lenstext_jw_str(&w, ",\"level\":\"word\"}");
+                TessDeleteText(word);
+            } while (TessResultIteratorNext(witer, RIL_WORD));
+            TessResultIteratorDelete(witer);
+        }
     }
 
     lenstext_jw_str(&w, "],\"engine\":\"tesseract\",\"language\":");

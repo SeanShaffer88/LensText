@@ -6,7 +6,7 @@
 typedef struct {
     const char* name;
     int  (*init)(void** ctx, const char* model_dir, const char* language,
-                 int thread_count, int enable_preprocessing);
+                 int thread_count, int enable_preprocessing, uint32_t flags);
     int  (*recognize_rgba)(void* ctx, const uint8_t* rgba,
                            uint32_t w, uint32_t h, uint32_t stride,
                            char** out_json);

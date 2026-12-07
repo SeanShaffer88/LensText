@@ -4,12 +4,13 @@
 #include <stdio.h>
 
 static int stub_init(void** ctx, const char* model_dir, const char* language,
-                     int thread_count, int enable_preprocessing)
+                     int thread_count, int enable_preprocessing, uint32_t flags)
 {
     (void)model_dir;
     (void)language;
     (void)thread_count;
     (void)enable_preprocessing;
+    (void)flags;
     *ctx = (void*)1;
     return LENSTEXT_OK;
 }
