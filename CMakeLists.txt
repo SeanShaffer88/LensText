@@ -21,36 +21,216 @@ set(LENSTEXT_CORE_SOURCES
 )
 
 if(LENSTEXT_WITH_TESSERACT)
-    # Discovery order: explicit -D variables, TESSERACT_ROOT / vcpkg
-    # toolchain hints, CMake config packages, then pkg-config.
-    if(DEFINED TESSERACT_ROOT AND NOT TESSERACT_INCLUDE_DIR)
-        set(_lt_hints ${TESSERACT_ROOT})
+    # Discovery order:
+    #   1. CMake config packages (TesseractConfig.cmake /
+    #      LeptonicaConfig.cmake) — the route vcpkg installs use.
+    #      Upstream evidence (microsoft/vcpkg ports + upstream templates):
+    #      the tesseract port config-fixups the config generated from
+    #      cmake/templates/TesseractConfig.cmake.in into
+    #      share/tesseract/, and that config defines the imported target
+    #      Tesseract::libtesseract plus Tesseract_INCLUDE_DIRS /
+    #      Tesseract_LIBRARIES and itself find_dependency()s Leptonica.
+    #      The leptonica port (1.87.0) likewise config-fixups
+    #      LeptonicaConfig.cmake into share/leptonica/; it defines the
+    #      imported target `leptonica` (no namespace) plus
+    #      Leptonica_INCLUDE_DIRS / Leptonica_LIBRARIES.
+    #   2. Manual find_path/find_library under the hint prefixes,
+    #      including a glob for the versioned library filenames vcpkg
+    #      produces on Windows (tesseract55.lib, leptonica-1.87.0.lib),
+    #      which the plain NAMES search can never match.
+    #   3. pkg-config (the Linux distribution route).
+    # Explicit -DTESSERACT_LIBRARY / -DLEPTONICA_LIBRARY /
+    # -DTESSERACT_INCLUDE_DIR values always win and skip the searches
+    # for the piece they set.
+    set(_lt_prefixes "")
+    if(DEFINED TESSERACT_ROOT)
+        list(APPEND _lt_prefixes "${TESSERACT_ROOT}")
     endif()
-    if(DEFINED ENV{VCPKG_ROOT})
-        list(APPEND _lt_hints "$ENV{VCPKG_ROOT}/installed/${VCPKG_TARGET_TRIPLET}")
+    if(DEFINED ENV{VCPKG_ROOT} AND DEFINED VCPKG_TARGET_TRIPLET)
+        list(APPEND _lt_prefixes
+            "$ENV{VCPKG_ROOT}/installed/${VCPKG_TARGET_TRIPLET}")
     endif()
-    find_path(TESSERACT_INCLUDE_DIR tesseract/capi.h HINTS ${_lt_hints})
-    find_library(TESSERACT_LIBRARY NAMES tesseract libtesseract HINTS ${_lt_hints})
-    find_library(LEPTONICA_LIBRARY NAMES lept leptonica HINTS ${_lt_hints})
-    if(NOT TESSERACT_INCLUDE_DIR OR NOT TESSERACT_LIBRARY OR NOT LEPTONICA_LIBRARY)
+    if(DEFINED VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
+        list(APPEND _lt_prefixes
+            "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}")
+    endif()
+    if(_lt_prefixes)
+        list(REMOVE_DUPLICATES _lt_prefixes)
+        # Make the hint prefixes visible to nested find_dependency()
+        # calls too: TesseractConfig.cmake itself does
+        # find_dependency(Leptonica), which only searches
+        # CMAKE_PREFIX_PATH (the vcpkg toolchain sets that up on its
+        # own; a bare -DTESSERACT_ROOT=... does not).
+        list(APPEND CMAKE_PREFIX_PATH ${_lt_prefixes})
+    endif()
+
+    set(LENSTEXT_ENGINE_LIBS "")
+    set(LENSTEXT_ENGINE_INCLUDE_DIRS "")
+
+    # --- 1. CMake config packages -------------------------------------
+    if(NOT TESSERACT_LIBRARY)
+        find_package(Tesseract QUIET CONFIG PATHS ${_lt_prefixes})
+    endif()
+    if(TARGET Tesseract::libtesseract)
+        list(APPEND LENSTEXT_ENGINE_LIBS Tesseract::libtesseract)
+        set(_lt_tess_resolved TRUE)
+        if(Tesseract_INCLUDE_DIRS)
+            list(APPEND LENSTEXT_ENGINE_INCLUDE_DIRS
+                ${Tesseract_INCLUDE_DIRS})
+        endif()
+        message(STATUS "LensText: Tesseract found via CMake config "
+            "package (target Tesseract::libtesseract)")
+    elseif(Tesseract_FOUND AND Tesseract_LIBRARIES)
+        list(APPEND LENSTEXT_ENGINE_LIBS ${Tesseract_LIBRARIES})
+        set(_lt_tess_resolved TRUE)
+        if(Tesseract_INCLUDE_DIRS)
+            list(APPEND LENSTEXT_ENGINE_INCLUDE_DIRS
+                ${Tesseract_INCLUDE_DIRS})
+        endif()
+        if(Tesseract_LIBRARY_DIRS)
+            link_directories(${Tesseract_LIBRARY_DIRS})
+        endif()
+        message(STATUS "LensText: Tesseract found via CMake config "
+            "package (Tesseract_LIBRARIES=${Tesseract_LIBRARIES})")
+    endif()
+    if(NOT LEPTONICA_LIBRARY AND NOT TARGET leptonica
+            AND NOT Leptonica_FOUND)
+        # Guarded: TesseractConfig.cmake already runs
+        # find_dependency(Leptonica), and LeptonicaConfig.cmake is not
+        # safe to include twice (it re-creates its imported target).
+        find_package(Leptonica QUIET CONFIG PATHS ${_lt_prefixes})
+    endif()
+    if(TARGET leptonica)
+        list(APPEND LENSTEXT_ENGINE_LIBS leptonica)
+        set(_lt_lept_resolved TRUE)
+        if(Leptonica_INCLUDE_DIRS)
+            list(APPEND LENSTEXT_ENGINE_INCLUDE_DIRS
+                ${Leptonica_INCLUDE_DIRS})
+        endif()
+        message(STATUS "LensText: Leptonica found via CMake config "
+            "package (target leptonica)")
+    elseif(Leptonica_FOUND AND Leptonica_LIBRARIES)
+        # Leptonica_LIBRARIES is the imported target name in upstream's
+        # config; when that target exists it was handled just above, so
+        # reaching here means plain library names/paths.
+        if(NOT TARGET leptonica)
+            list(APPEND LENSTEXT_ENGINE_LIBS ${Leptonica_LIBRARIES})
+            set(_lt_lept_resolved TRUE)
+            if(Leptonica_INCLUDE_DIRS)
+                list(APPEND LENSTEXT_ENGINE_INCLUDE_DIRS
+                    ${Leptonica_INCLUDE_DIRS})
+            endif()
+            message(STATUS "LensText: Leptonica found via CMake config "
+                "package (Leptonica_LIBRARIES=${Leptonica_LIBRARIES})")
+        endif()
+    endif()
+
+    # --- 2. Manual search (+ versioned-filename glob) -----------------
+    if(NOT TESSERACT_INCLUDE_DIR)
+        find_path(TESSERACT_INCLUDE_DIR tesseract/capi.h
+            HINTS ${_lt_prefixes})
+    endif()
+    if(TESSERACT_INCLUDE_DIR)
+        list(APPEND LENSTEXT_ENGINE_INCLUDE_DIRS
+            ${TESSERACT_INCLUDE_DIR})
+    endif()
+    if(NOT _lt_tess_resolved AND NOT TESSERACT_LIBRARY)
+        find_library(TESSERACT_LIBRARY
+            NAMES tesseract libtesseract HINTS ${_lt_prefixes})
+        if(NOT TESSERACT_LIBRARY)
+            foreach(_lt_prefix IN LISTS _lt_prefixes CMAKE_PREFIX_PATH)
+                file(GLOB _lt_candidates
+                    "${_lt_prefix}/lib/tesseract*.lib"
+                    "${_lt_prefix}/lib/tesseract*.a"
+                    "${_lt_prefix}/lib/libtesseract*.so"
+                    "${_lt_prefix}/lib/libtesseract*.a"
+                    "${_lt_prefix}/lib/libtesseract*.dylib")
+                if(_lt_candidates)
+                    list(SORT _lt_candidates)
+                    list(GET _lt_candidates 0 TESSERACT_LIBRARY)
+                    break()
+                endif()
+            endforeach()
+        endif()
+        if(TESSERACT_LIBRARY)
+            set(_lt_tess_resolved TRUE)
+            list(APPEND LENSTEXT_ENGINE_LIBS ${TESSERACT_LIBRARY})
+            message(STATUS "LensText: Tesseract found via manual "
+                "search (${TESSERACT_LIBRARY})")
+        endif()
+    elseif(TESSERACT_LIBRARY)
+        set(_lt_tess_resolved TRUE)
+        list(APPEND LENSTEXT_ENGINE_LIBS ${TESSERACT_LIBRARY})
+    endif()
+    if(NOT _lt_lept_resolved AND NOT LEPTONICA_LIBRARY)
+        find_library(LEPTONICA_LIBRARY
+            NAMES lept leptonica HINTS ${_lt_prefixes})
+        if(NOT LEPTONICA_LIBRARY)
+            foreach(_lt_prefix IN LISTS _lt_prefixes CMAKE_PREFIX_PATH)
+                file(GLOB _lt_candidates
+                    "${_lt_prefix}/lib/leptonica*.lib"
+                    "${_lt_prefix}/lib/leptonica*.a"
+                    "${_lt_prefix}/lib/liblept*.so"
+                    "${_lt_prefix}/lib/liblept*.a"
+                    "${_lt_prefix}/lib/liblept*.dylib"
+                    "${_lt_prefix}/lib/libleptonica*.so"
+                    "${_lt_prefix}/lib/libleptonica*.a"
+                    "${_lt_prefix}/lib/libleptonica*.dylib")
+                if(_lt_candidates)
+                    list(SORT _lt_candidates)
+                    list(GET _lt_candidates 0 LEPTONICA_LIBRARY)
+                    break()
+                endif()
+            endforeach()
+        endif()
+        if(LEPTONICA_LIBRARY)
+            set(_lt_lept_resolved TRUE)
+            list(APPEND LENSTEXT_ENGINE_LIBS ${LEPTONICA_LIBRARY})
+            message(STATUS "LensText: Leptonica found via manual "
+                "search (${LEPTONICA_LIBRARY})")
+        endif()
+    elseif(LEPTONICA_LIBRARY)
+        set(_lt_lept_resolved TRUE)
+        list(APPEND LENSTEXT_ENGINE_LIBS ${LEPTONICA_LIBRARY})
+    endif()
+
+    # --- 3. pkg-config fallback (unchanged Linux route) ---------------
+    if(NOT _lt_tess_resolved OR NOT _lt_lept_resolved
+            OR NOT LENSTEXT_ENGINE_INCLUDE_DIRS)
         find_package(PkgConfig QUIET)
         if(PkgConfig_FOUND)
             pkg_check_modules(TESSERACT_PC QUIET tesseract)
             pkg_check_modules(LEPTONICA_PC QUIET lept)
-            if(TESSERACT_PC_FOUND AND NOT TESSERACT_INCLUDE_DIR)
-                set(TESSERACT_INCLUDE_DIR ${TESSERACT_PC_INCLUDE_DIRS})
+            if(TESSERACT_PC_FOUND AND NOT _lt_tess_resolved)
+                set(_lt_tess_resolved TRUE)
+                list(APPEND LENSTEXT_ENGINE_LIBS
+                    ${TESSERACT_PC_LIBRARIES})
+                list(APPEND LENSTEXT_ENGINE_INCLUDE_DIRS
+                    ${TESSERACT_PC_INCLUDE_DIRS})
             endif()
-            if(TESSERACT_PC_FOUND AND NOT TESSERACT_LIBRARY)
-                set(TESSERACT_LIBRARY ${TESSERACT_PC_LIBRARIES})
-            endif()
-            if(LEPTONICA_PC_FOUND AND NOT LEPTONICA_LIBRARY)
-                set(LEPTONICA_LIBRARY ${LEPTONICA_PC_LIBRARIES})
+            if(LEPTONICA_PC_FOUND AND NOT _lt_lept_resolved)
+                set(_lt_lept_resolved TRUE)
+                list(APPEND LENSTEXT_ENGINE_LIBS
+                    ${LEPTONICA_PC_LIBRARIES})
+                list(APPEND LENSTEXT_ENGINE_INCLUDE_DIRS
+                    ${LEPTONICA_PC_INCLUDE_DIRS})
             endif()
         endif()
     endif()
-    if(NOT TESSERACT_INCLUDE_DIR OR NOT TESSERACT_LIBRARY OR NOT LEPTONICA_LIBRARY)
+
+    if(LENSTEXT_ENGINE_INCLUDE_DIRS)
+        list(REMOVE_DUPLICATES LENSTEXT_ENGINE_INCLUDE_DIRS)
+    endif()
+    # Headers may come from the imported targets alone; an explicit
+    # include dir is only required on the manual/pkg-config routes,
+    # which set one above whenever they resolve a library.
+    if(NOT _lt_tess_resolved OR NOT _lt_lept_resolved)
         message(FATAL_ERROR
             "LENSTEXT_WITH_TESSERACT=ON but Tesseract/Leptonica were not found.\n"
+            "Searched: CMake config packages (TesseractConfig.cmake / "
+            "LeptonicaConfig.cmake), manual library search under "
+            "'${_lt_prefixes}' (including versioned names such as "
+            "tesseract55.lib / leptonica-1.87.0.lib), and pkg-config.\n"
             "Install them one of these ways (see docs/BUILDING.md):\n"
             "  Linux:  sudo apt install libtesseract-dev libleptonica-dev\n"
             "  Windows: vcpkg install tesseract:x64-windows, then pass "
@@ -60,7 +240,6 @@ if(LENSTEXT_WITH_TESSERACT)
     endif()
     set(LENSTEXT_ENGINE_SOURCES src/engine_tesseract.c)
     set(LENSTEXT_ENGINE_DEFS LENSTEXT_ENGINE_TESSERACT)
-    set(LENSTEXT_ENGINE_LIBS ${TESSERACT_LIBRARY} ${LEPTONICA_LIBRARY})
 else()
     set(LENSTEXT_ENGINE_SOURCES src/engine_stub.c)
     set(LENSTEXT_ENGINE_DEFS "")
@@ -78,8 +257,8 @@ set_target_properties(lenstext PROPERTIES
 if(NOT MSVC)
     target_compile_options(lenstext PRIVATE -fvisibility=hidden)
 endif()
-if(TESSERACT_INCLUDE_DIR)
-    target_include_directories(lenstext PRIVATE ${TESSERACT_INCLUDE_DIR})
+if(LENSTEXT_ENGINE_INCLUDE_DIRS)
+    target_include_directories(lenstext PRIVATE ${LENSTEXT_ENGINE_INCLUDE_DIRS})
 endif()
 
 add_library(lenstext_static STATIC ${LENSTEXT_CORE_SOURCES} ${LENSTEXT_ENGINE_SOURCES})
@@ -89,8 +268,8 @@ target_link_libraries(lenstext_static PUBLIC ${LENSTEXT_ENGINE_LIBS})
 if(NOT MSVC)
     target_compile_options(lenstext_static PRIVATE -fvisibility=hidden)
 endif()
-if(TESSERACT_INCLUDE_DIR)
-    target_include_directories(lenstext_static PRIVATE ${TESSERACT_INCLUDE_DIR})
+if(LENSTEXT_ENGINE_INCLUDE_DIRS)
+    target_include_directories(lenstext_static PRIVATE ${LENSTEXT_ENGINE_INCLUDE_DIRS})
 endif()
 
 if(LENSTEXT_BUILD_TESTS)
