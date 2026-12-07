@@ -1,0 +1,7 @@
+lenstext_create
+lenstext_destroy
+lenstext_free_string
+lenstext_last_error
+lenstext_ocr_file
+lenstext_ocr_rgba
+lenstext_version
