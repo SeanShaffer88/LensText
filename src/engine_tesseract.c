@@ -231,15 +231,21 @@ static char* build_json(TesseractCtx* c, const char* text,
 
     iter = TessBaseAPIGetIterator(c->api);
     if (iter) {
-        TessResultIteratorBegin(iter);
+        /* capi.h: Begin/BoundingBox are PageIterator functions, not
+           ResultIterator ones. The page iterator is obtained from the
+           result iterator (it is the same underlying object in capi.cpp,
+           so it must NOT be deleted separately). Confidence and
+           GetUTF8Text are ResultIterator functions taking a level. */
+        TessPageIterator* pi = TessResultIteratorGetPageIterator(iter);
+        TessPageIteratorBegin(pi);
         {
             do {
                 char* line = TessResultIteratorGetUTF8Text(iter, RIL_TEXTLINE);
                 int x1 = 0, y1 = 0, x2 = 0, y2 = 0;
-                float conf = TessResultIteratorConfidence(iter);
+                float conf = TessResultIteratorConfidence(iter, RIL_TEXTLINE);
                 if (!line)
                     continue;
-                TessResultIteratorBoundingBox(iter, RIL_TEXTLINE, &x1, &y1, &x2, &y2);
+                TessPageIteratorBoundingBox(pi, RIL_TEXTLINE, &x1, &y1, &x2, &y2);
                 if (!first)
                     lenstext_jw_str(&w, ",");
                 first = 0;
@@ -270,15 +276,16 @@ static char* build_json(TesseractCtx* c, const char* text,
         lenstext_jw_str(&w, "],\"words\":[");
         witer = TessBaseAPIGetIterator(c->api);
         if (witer) {
-            TessResultIteratorBegin(witer);
+            TessPageIterator* wpi = TessResultIteratorGetPageIterator(witer);
+            TessPageIteratorBegin(wpi);
             do {
                 char* word = TessResultIteratorGetUTF8Text(witer, RIL_WORD);
                 int x1 = 0, y1 = 0, x2 = 0, y2 = 0;
                 float wconf;
                 if (!word)
                     continue;
-                wconf = TessResultIteratorConfidence(witer);
-                TessResultIteratorBoundingBox(witer, RIL_WORD, &x1, &y1, &x2, &y2);
+                wconf = TessResultIteratorConfidence(witer, RIL_WORD);
+                TessPageIteratorBoundingBox(wpi, RIL_WORD, &x1, &y1, &x2, &y2);
                 if (!wfirst)
                     lenstext_jw_str(&w, ",");
                 wfirst = 0;
