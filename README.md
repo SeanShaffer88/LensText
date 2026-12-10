@@ -2,7 +2,7 @@
 
 Offline text recognition for Windows apps, with an English model in the download.
 
-Download the Windows x64 OCR bundle. This is a component for other apps. Snipit currently documents Windows’ built-in text recognition.
+Download the Windows x64 OCR bundle. This is a component for other apps. [Snipit](https://github.com/SeanShaffer88/Snipit) can use LensText as an optional text reader. Snipit uses Windows text recognition by default.
 
 [Download and release notes](https://github.com/SeanShaffer88/LensText/releases/tag/v1.2.0)
 
@@ -10,7 +10,7 @@ Download the Windows x64 OCR bundle. This is a component for other apps. Snipit 
 <summary>Full guide and reference</summary>
 
 Offline OCR from a screenshot drag-box, using the Whisper-DLL pattern: **one
-clean DLL, one stable C ABI** — raw RGBA in, JSON text out. Example host integration is included. Snipit’s published guide describes its built-in Windows text recognition. No cloud OCR, no network dependencies.
+clean DLL, one stable C ABI** — raw RGBA in, JSON text out. Example host integration is included. Snipit can select LensText in Settings after you download this bundle separately. No cloud OCR, no network dependencies.
 
 ## Layout
 
