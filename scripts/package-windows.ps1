@@ -26,7 +26,7 @@ $systemDlls = @(
     "ole32.dll","oleaut32.dll","ws2_32.dll","msvcrt.dll","ntdll.dll",
     "rpcrt4.dll","secur32.dll","crypt32.dll","bcrypt.dll","winmm.dll",
     "imm32.dll","comdlg32.dll","shlwapi.dll","psapi.dll","dbghelp.dll",
-    "normaliz.dll","ucrtbase.dll"
+    "normaliz.dll","ucrtbase.dll","iphlpapi.dll","xmllite.dll"
 )
 # The Visual C++ runtime DLLs (msvcp140, vcruntime140,
 # vcruntime140_1, concrt140) are NOT part of Windows. They are not in
@@ -160,13 +160,17 @@ docs/INTEGRATION.md in the source repo.
 "@ | Set-Content -Encoding utf8 (Join-Path $OutDir "README.md")
 
 # Checksums cover every other file in the bundle.
+# $OutDir is a relative path, but the file list below carries absolute
+# paths. Resolve the absolute output path first, and cut the relative
+# path from it, so the sums name paths from the bundle root.
+$outAbs = (Resolve-Path $OutDir).Path
 Push-Location $OutDir
 try {
     $lines = Get-ChildItem -Recurse -File |
         Where-Object { $_.Name -ne "SHA256SUMS.txt" } |
         Sort-Object FullName |
         ForEach-Object {
-            $rel = $_.FullName.Substring($OutDir.Length + 1) -replace '\\', '/'
+            $rel = $_.FullName.Substring($outAbs.Length + 1) -replace '\\', '/'
             "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $rel
         }
     $lines | Set-Content -Encoding utf8 "SHA256SUMS.txt"
