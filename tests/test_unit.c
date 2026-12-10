@@ -216,7 +216,7 @@ static void test_abi(void)
 
     lenstext_destroy(NULL);
     lenstext_free_string(NULL);
-    CHECK(strcmp(lenstext_version(), "1.1.0") == 0, "version is 1.1.0");
+    CHECK(strcmp(lenstext_version(), "1.2.0") == 0, "version is 1.2.0");
 }
 
 int main(void)

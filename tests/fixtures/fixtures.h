@@ -110,7 +110,7 @@ static void lenstext_fixture_render(const LenstextFixture* f, uint8_t* rgba)
 static const LenstextFixture lenstext_fixtures[] = {
     { "ui_light",   "HELLO WORLD",  "HELLO",   3, 0, 0, 0 },
     { "dark_mode",  "OPEN FILE",    "OPEN",    3, 1, 0, 0 },
-    { "small_text", "SAVE",         NULL,      1, 0, 0, 0 },
+    { "small_text", "SAVE",         "SAVE",    1, 0, 0, 0 },
     { "mixed_lang", "BONJOUR HELLO", "HELLO",  3, 0, 0, 0 },
 };
 
