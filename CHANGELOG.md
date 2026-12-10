@@ -20,6 +20,11 @@ append-only (existing signatures never change).
 - Small fixture now has a known word: SAVE.
 
 ### Fixed
+- The dependency walk in `scripts/package-windows.ps1` no longer
+  follows DLLs it copies from System32. It walks vcpkg DLLs only.
+  The old walk followed the Visual C++ runtime into the whole
+  Windows DLL tree, tried to ship Windows DLLs, and failed on deep
+  Windows DLLs that it could not find.
 - `scripts/package-windows.ps1` now puts the `param(...)` block first,
   before `$ErrorActionPreference`. PowerShell requires `param(...)`
   as the first statement. The old order made the release bundle step
