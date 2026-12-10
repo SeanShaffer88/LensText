@@ -6,13 +6,13 @@
 # non-system DLL it needs (found by a dumpbin dependency walk), the
 # import library, the header, the CLI and the packaged-test tool, the
 # English model, licenses, a README, and SHA256SUMS.txt.
-$ErrorActionPreference = "Stop"
 param(
     [Parameter(Mandatory = $true)][string]$BuildDir,
     [Parameter(Mandatory = $true)][string]$VcpkgInstalled,
     [Parameter(Mandatory = $true)][string]$OutDir,
     [string]$TessdataDir = "models\tessdata"
 )
+$ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot
 $release = Join-Path $BuildDir "Release"
