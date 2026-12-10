@@ -5,6 +5,32 @@ append-only (existing signatures never change).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-10
+
+### Added
+- Real Windows bundle: the Tesseract-backed `lenstext.dll`, every
+  runtime DLL it needs, the English model, licenses for all parts,
+  a bundle README, and `SHA256SUMS.txt`. The release workflow builds
+  it, and a clean-runner job proves the unpacked bundle reads known
+  text with no repo files and no network in the proof steps.
+- `test_packaged` tool: loads the shipped DLL at run time and proves
+  recognition of known fixture text. It has no skip path. It also has
+  separate missing-model and damaged-model modes, and a bench mode
+  that reports real startup, per-fixture time, accuracy, and memory.
+- Small fixture now has a known word: SAVE.
+
+### Fixed
+- The fuzz test now scales by backend. The stub still runs the full
+  iteration count. The Tesseract backend runs a smaller count, and
+  the test has a time limit. The full count held the Windows
+  Tesseract CI test step for tens of minutes, because each fuzz
+  iteration is a full OCR call on a noise image.
+- A damaged or truncated model file now gives a clear error. The
+  error names the model file and says the file is corrupt or
+  unreadable. A damaged model no longer looks like a generic engine
+  failure. A missing model still gives the not-found error with the
+  searched paths.
+
 ## [1.1.0] - 2026-12-07
 
 ### Added

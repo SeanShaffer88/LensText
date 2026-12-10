@@ -14,12 +14,25 @@ static uint32_t rng(void)
     return rng_state;
 }
 
-int main(void)
+int main(int argc, char** argv)
 {
     LenstextConfig cfg;
     LenstextEngine* eng = NULL;
     int i;
     int crashes = 0;
+    /* Iteration count is an argument so CMake can scale it by
+       backend: the stub answers in microseconds, but every fuzz
+       iteration against the real Tesseract backend is a full OCR
+       call on a noise image, and 20000 of them held the Windows
+       Tesseract CI job in its Test step for tens of minutes. The
+       Tesseract build passes a smaller count (see CMakeLists.txt);
+       the stub keeps the full count. */
+    int iterations = 20000;
+    if (argc > 1) {
+        int n = atoi(argv[1]);
+        if (n > 0)
+            iterations = n;
+    }
 
     memset(&cfg, 0, sizeof(cfg));
     cfg.struct_size = sizeof(cfg);
@@ -28,7 +41,7 @@ int main(void)
         return 1;
     }
 
-    for (i = 0; i < 20000; i++) {
+    for (i = 0; i < iterations; i++) {
         uint32_t w = rng() % 300;
         uint32_t h = rng() % 300;
         uint32_t stride = (rng() % 2) ? w * 4 + (rng() % 16) : w * 4;
@@ -63,6 +76,7 @@ int main(void)
     }
 
     lenstext_destroy(eng);
-    printf(crashes ? "FUZZ: %d PROBLEMS\n" : "FUZZ: ALL PASS (20000 iterations)\n", crashes);
+    printf(crashes ? "FUZZ: %d PROBLEMS\n" : "FUZZ: ALL PASS (%d iterations)\n",
+           crashes ? crashes : iterations);
     return crashes ? 1 : 0;
 }

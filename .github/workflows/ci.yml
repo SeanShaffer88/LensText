@@ -127,3 +127,15 @@ jobs:
         env:
           LENSTEXT_TESSDATA_DIR: ${{ github.workspace }}/models/tessdata
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Benchmark (real Tesseract numbers)
+        shell: pwsh
+        env:
+          LENSTEXT_TESSDATA_DIR: ${{ github.workspace }}/models/tessdata
+        run: |
+          ./build/Release/test_packaged.exe bench ./build/Release/lenstext.dll models/tessdata 5 |
+            Tee-Object -FilePath bench-results.txt
+      - name: Upload benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-results-windows
+          path: bench-results.txt

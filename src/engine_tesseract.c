@@ -191,6 +191,34 @@ static int tess_init(void** ctx, const char* model_dir, const char* language,
         return LENSTEXT_ERR_MODEL_MISSING;
     }
 
+    /* Damaged-model check, before Tesseract sees the file: a real
+       eng.traineddata is megabytes. A file that cannot be read, or one
+       far too small to be a model, is corrupt or truncated. Report it
+       in those words and name the file, so a damaged model never looks
+       like a missing one (LENSTEXT_ERR_MODEL_MISSING above) or a vague
+       engine failure. */
+    {
+        char* model_path = join_path(candidates[found], lang_file);
+        FILE* mf = model_path ? fopen(model_path, "rb") : NULL;
+        long model_size = -1;
+        if (mf) {
+            if (fseek(mf, 0, SEEK_END) == 0)
+                model_size = ftell(mf);
+            fclose(mf);
+        }
+        if (!mf || model_size < 4096) {
+            lenstext_set_error(
+                "tesseract: model file '%s' is corrupt or unreadable "
+                "(%s). Replace it with a complete copy (run scripts/get-tessdata).",
+                model_path ? model_path : lang_file,
+                !mf ? "the file could not be opened for reading"
+                    : "the file is truncated or too small to be a model");
+            free(model_path);
+            return LENSTEXT_ERR_ENGINE_INIT;
+        }
+        free(model_path);
+    }
+
     api = TessBaseAPICreate();
     if (!api) {
         lenstext_set_error("tesseract: TessBaseAPICreate failed");
@@ -199,7 +227,13 @@ static int tess_init(void** ctx, const char* model_dir, const char* language,
     if (thread_count > 0)
         TessBaseAPISetVariable(api, "OMP_THREAD_LIMIT", "1");
     if (TessBaseAPIInit3(api, candidates[found], lang) != 0) {
-        lenstext_set_error("tesseract: TessBaseAPIInit3 failed for dir '%s' lang '%s'", candidates[found], lang);
+        char* model_path = join_path(candidates[found], lang_file);
+        lenstext_set_error(
+            "tesseract: model file '%s' is corrupt or unreadable "
+            "(Tesseract rejected it during load). Replace it with a "
+            "complete copy (run scripts/get-tessdata).",
+            model_path ? model_path : lang_file);
+        free(model_path);
         TessBaseAPIDelete(api);
         return LENSTEXT_ERR_ENGINE_INIT;
     }

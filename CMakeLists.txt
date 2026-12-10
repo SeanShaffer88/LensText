@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(LensText VERSION 1.1.0 LANGUAGES C)
+project(LensText VERSION 1.2.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -337,7 +337,29 @@ if(LENSTEXT_BUILD_TESTS)
     add_executable(fuzz_test tests/fuzz_test.c)
     target_include_directories(fuzz_test PRIVATE include)
     target_link_libraries(fuzz_test PRIVATE lenstext_static)
-    add_test(NAME fuzz COMMAND fuzz_test)
+    # Fuzz iterations scale by backend: the stub keeps the full
+    # 20000, the Tesseract backend gets 400 full OCR calls on noise
+    # images (20000 held the Windows Tesseract CI Test step for tens
+    # of minutes). The timeout is a backstop: a stuck fuzz run fails
+    # the test instead of holding the whole job.
+    if(LENSTEXT_WITH_TESSERACT)
+        add_test(NAME fuzz COMMAND fuzz_test 400)
+    else()
+        add_test(NAME fuzz COMMAND fuzz_test)
+    endif()
+    set_tests_properties(fuzz PROPERTIES TIMEOUT 300)
+
+    # Packaged-build proof: loads the shared library at run time and
+    # must read known fixture text. CI runs it against the unpacked
+    # release bundle (see release.yml); it has no skip path.
+    add_executable(test_packaged tests/test_packaged.c
+        integration/lenstext_loader.c)
+    target_include_directories(test_packaged PRIVATE include integration tests)
+    if(WIN32)
+        target_link_libraries(test_packaged PRIVATE psapi)
+    else()
+        target_link_libraries(test_packaged PRIVATE dl)
+    endif()
 
     add_executable(example_snipit_hook
         integration/example_snipit_hook.c integration/lenstext_loader.c)
