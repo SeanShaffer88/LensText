@@ -20,6 +20,10 @@ append-only (existing signatures never change).
 - Small fixture now has a known word: SAVE.
 
 ### Fixed
+- `scripts/package-windows.ps1` now puts the `param(...)` block first,
+  before `$ErrorActionPreference`. PowerShell requires `param(...)`
+  as the first statement. The old order made the release bundle step
+  fail at once.
 - The fuzz test now scales by backend. The stub still runs the full
   iteration count. The Tesseract backend runs a smaller count, and
   the test has a time limit. The full count held the Windows
