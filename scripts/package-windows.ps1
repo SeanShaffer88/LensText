@@ -56,9 +56,16 @@ Copy-Item (Join-Path $root "include\lenstext.h") $OutDir
 Copy-Item (Join-Path $TessdataDir "eng.traineddata") (Join-Path $OutDir "tessdata")
 
 # Dependency closure: walk dumpbin dependents from the shipped
-# binaries. A needed DLL comes from the vcpkg bin folder first, then
-# from System32 (for the Visual C++ runtime). A DLL that is found in
-# neither place and is not a system DLL fails the package step.
+# binaries. Where a DLL is found decides how the walk treats it:
+# - A DLL in the vcpkg bin folder is copied AND queued, so the walk
+#   follows its own dependents. Those can be other vcpkg DLLs.
+# - A DLL found only in System32 (the Visual C++ runtime set) is
+#   copied but NOT queued. Its own dependents are part of Windows.
+#   The walk must not follow them: it would pull in the whole
+#   Windows DLL tree and fail on deep DLLs that ship with Windows
+#   and must not go in the bundle.
+# - A DLL found in neither place and not a system DLL fails the
+#   package step.
 $queue = @("lenstext.dll", "lenstext-cli.exe", "test_packaged.exe")
 $seen = @{}
 $missing = @()
@@ -74,14 +81,19 @@ while ($queue.Count -gt 0) {
         if ($systemDlls -contains $low) { continue }
         if ($low.StartsWith("api-ms-") -or $low.StartsWith("ext-ms-")) { continue }
         $src = Join-Path $binDir $dep
-        if (-not (Test-Path $src)) { $src = Join-Path $env:SystemRoot "System32\$dep" }
         if (Test-Path $src) {
             Copy-Item $src $OutDir
             $queue += $dep
             Write-Host "bundled dependency: $dep"
-        } else {
-            $missing += $dep
+            continue
         }
+        $src = Join-Path $env:SystemRoot "System32\$dep"
+        if (Test-Path $src) {
+            Copy-Item $src $OutDir
+            Write-Host "bundled dependency (System32, not walked): $dep"
+            continue
+        }
+        $missing += $dep
     }
 }
 if ($missing.Count -gt 0) {
