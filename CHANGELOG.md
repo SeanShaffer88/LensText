@@ -20,6 +20,11 @@ append-only (existing signatures never change).
 - Small fixture now has a known word: SAVE.
 
 ### Fixed
+- The fuzz test now scales by backend. The stub still runs the full
+  iteration count. The Tesseract backend runs a smaller count, and
+  the test has a time limit. The full count held the Windows
+  Tesseract CI test step for tens of minutes, because each fuzz
+  iteration is a full OCR call on a noise image.
 - A damaged or truncated model file now gives a clear error. The
   error names the model file and says the file is corrupt or
   unreadable. A damaged model no longer looks like a generic engine

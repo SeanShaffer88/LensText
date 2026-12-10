@@ -337,7 +337,17 @@ if(LENSTEXT_BUILD_TESTS)
     add_executable(fuzz_test tests/fuzz_test.c)
     target_include_directories(fuzz_test PRIVATE include)
     target_link_libraries(fuzz_test PRIVATE lenstext_static)
-    add_test(NAME fuzz COMMAND fuzz_test)
+    # Fuzz iterations scale by backend: the stub keeps the full
+    # 20000, the Tesseract backend gets 400 full OCR calls on noise
+    # images (20000 held the Windows Tesseract CI Test step for tens
+    # of minutes). The timeout is a backstop: a stuck fuzz run fails
+    # the test instead of holding the whole job.
+    if(LENSTEXT_WITH_TESSERACT)
+        add_test(NAME fuzz COMMAND fuzz_test 400)
+    else()
+        add_test(NAME fuzz COMMAND fuzz_test)
+    endif()
+    set_tests_properties(fuzz PROPERTIES TIMEOUT 300)
 
     # Packaged-build proof: loads the shared library at run time and
     # must read known fixture text. CI runs it against the unpacked
