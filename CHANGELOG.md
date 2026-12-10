@@ -20,6 +20,7 @@ append-only (existing signatures never change).
 - Small fixture now has a known word: SAVE.
 
 ### Fixed
+- The clean-machine missing-model proof now renames the bundle `tessdata` folder out of the way before the test and restores it right after, so model discovery beside the DLL no longer makes the missing-model test pass in error.
 - The dependency walk in `scripts/package-windows.ps1` no longer
   follows DLLs it copies from System32. It walks vcpkg DLLs only.
   The old walk followed the Visual C++ runtime into the whole
