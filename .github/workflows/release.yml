@@ -143,8 +143,11 @@ jobs:
         run: |
           $b = Get-ChildItem cleanroom -Directory | Select-Object -First 1
           New-Item -ItemType Directory -Force empty-tessdata | Out-Null
+          Rename-Item "$($b.FullName)\tessdata" "tessdata-off"
           & "$($b.FullName)\test_packaged.exe" missing "$($b.FullName)\lenstext.dll" "empty-tessdata"
-          if ($LASTEXITCODE -ne 0) { throw "missing-model proof failed" }
+          $code = $LASTEXITCODE
+          Rename-Item "$($b.FullName)\tessdata-off" "tessdata"
+          if ($code -ne 0) { throw "missing-model proof failed" }
       - name: Damaged model proof
         shell: pwsh
         run: |
