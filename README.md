@@ -1,8 +1,16 @@
 # LensText
 
+Offline text recognition for Windows apps, with an English model in the download.
+
+Download the Windows x64 OCR bundle. This is a component for other apps. Snipit currently documents Windows’ built-in text recognition.
+
+[Download and release notes](https://github.com/SeanShaffer88/LensText/releases/tag/v1.2.0)
+
+<details>
+<summary>Full guide and reference</summary>
+
 Offline OCR from a screenshot drag-box, using the Whisper-DLL pattern: **one
-clean DLL, one stable C ABI** — raw RGBA in, JSON text out. Pairs directly with
-Snipit (the drag-box front-end). No cloud OCR, no network dependencies.
+clean DLL, one stable C ABI** — raw RGBA in, JSON text out. Example host integration is included. Snipit’s published guide describes its built-in Windows text recognition. No cloud OCR, no network dependencies.
 
 ## Layout
 
@@ -36,9 +44,7 @@ Try it without Snipit: build, then run
 
 ## Project status
 
-Early. The C ABI is stable and append-only. The stub backend is
-complete. The Tesseract backend works on Linux. The Windows Tesseract
-build passes in CI on Linux and Windows. See [CONTRIBUTING.md](CONTRIBUTING.md).
+The Windows x64 release includes the text-recognition engine, required files, and an English model. The release checks the bundle on a clean Windows runner. The source build has a stub for testing. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Performance
 
@@ -82,3 +88,5 @@ Full contract (memory ownership, threading, error codes, JSON schema):
 
 MIT (see [LICENSE](LICENSE)). Tesseract is Apache-2.0, Leptonica BSD-2-Clause —
 see `LICENSE-tesseract.txt` notes in the packaged `lenstext/` folder.
+
+</details>
