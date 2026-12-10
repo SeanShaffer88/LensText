@@ -165,4 +165,4 @@ jobs:
         run: |
           $v = "${{ needs.windows-bundle.outputs.version }}"
           $zip = "LensText-$v-windows-x64.zip"
-          gh release create "v$v" "download\$zip" "download\SHA256SUMS.txt" --title "LensText v$v" --notes-file download\release-notes.md
+          gh release create "v$v" "download\$zip" "download\SHA256SUMS.txt" --title "LensText v$v" --notes-file download\release-notes.md --repo "${{ github.repository }}"
