@@ -2,12 +2,32 @@
 
 Offline text recognition for Windows apps, with an English model in the download.
 
+**On this page:** [Start here](#start-here) · [Guide](#help-and-reference)
+
+## Start here
+
 Download the Windows x64 OCR bundle. This is a component for other apps. [Snipit](https://github.com/SeanShaffer88/Snipit) can use LensText as an optional text reader. Snipit uses Windows text recognition by default.
 
 [Download and release notes](https://github.com/SeanShaffer88/LensText/releases/tag/v1.2.0)
 
+## Quick start
+
+```sh
+cmake -S . -B build && cmake --build build && ctest --test-dir build
+```
+
+Production build with Tesseract: see [docs/BUILDING.md](docs/BUILDING.md).
+Get the English model with `scripts/get-tessdata.sh` (or `.ps1` on Windows).
+Snipit integration: see [docs/INTEGRATION.md](docs/INTEGRATION.md) and
+[integration/README-integration.md](integration/README-integration.md).
+
+Try it without Snipit: build, then run
+`lenstext-cli [--json] image.bmp` (BMP and PPM input) or `lenstext-bench`.
+
+## Help and reference
+
 <details>
-<summary>Full guide and reference</summary>
+<summary>Usage and troubleshooting</summary>
 
 Offline OCR from a screenshot drag-box, using the Whisper-DLL pattern: **one
 clean DLL, one stable C ABI** — raw RGBA in, JSON text out. Example host integration is included. Snipit can select LensText in Settings after you download this bundle separately. No cloud OCR, no network dependencies.
@@ -27,20 +47,6 @@ tools/                      lenstext-cli and lenstext-bench
 scripts/                    get-tessdata and the ABI export guard
 CMakeLists.txt
 ```
-
-## Quick start
-
-```sh
-cmake -S . -B build && cmake --build build && ctest --test-dir build
-```
-
-Production build with Tesseract: see [docs/BUILDING.md](docs/BUILDING.md).
-Get the English model with `scripts/get-tessdata.sh` (or `.ps1` on Windows).
-Snipit integration: see [docs/INTEGRATION.md](docs/INTEGRATION.md) and
-[integration/README-integration.md](integration/README-integration.md).
-
-Try it without Snipit: build, then run
-`lenstext-cli [--json] image.bmp` (BMP and PPM input) or `lenstext-bench`.
 
 ## Project status
 
