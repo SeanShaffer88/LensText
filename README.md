@@ -1,4 +1,16 @@
-# LensText
+<div align="center">
+
+<h1>LensText</h1>
+<p><strong>An offline OCR component with a stable C ABI and an English model.</strong></p>
+<p><a href="https://github.com/SeanShaffer88/LensText/releases/download/v1.2.0/LensText-1.2.0-windows-x64.zip">Windows OCR bundle</a> · <a href="https://github.com/SeanShaffer88/LensText/releases/download/v1.2.0/SHA256SUMS.txt">SHA-256</a> · <a href="https://github.com/SeanShaffer88/LensText/releases/tag/v1.2.0">Release notes v1.2.0</a> · <a href="#quick-start">Quick start</a> · <a href="CHANGELOG.md">Changelog</a></p>
+<p><a href="https://github.com/SeanShaffer88/LensText/releases/tag/v1.2.0"><img src="https://img.shields.io/github/v/release/SeanShaffer88/LensText" alt="Latest release"></a>
+<a href="#quick-start"><img src="https://img.shields.io/badge/platform-Windows%20x64%20bundle-555555" alt="Supported target"></a>
+<a href="LICENSE"><img src="https://img.shields.io/github/license/SeanShaffer88/LensText" alt="MIT license"></a>
+<a href="https://github.com/SeanShaffer88/LensText/releases"><img src="https://img.shields.io/github/downloads/SeanShaffer88/LensText/total?label=asset%20downloads" alt="Release asset downloads"></a>
+<a href="https://github.com/SeanShaffer88/LensText/actions/workflows/ci.yml"><img src="https://github.com/SeanShaffer88/LensText/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a></p>
+<p>Quick guides: <a href="#quick-start">English</a> · <a href="docs/i18n/README.es.md">Español</a> · <a href="docs/i18n/README.fr.md">Français</a> · <a href="docs/i18n/README.de.md">Deutsch</a> · <a href="docs/i18n/README.it.md">Italiano</a> · <a href="docs/i18n/README.pt-BR.md">Português (Brasil)</a> · <a href="docs/i18n/README.pl.md">Polski</a> · <a href="docs/i18n/README.ja.md">日本語</a> · <a href="docs/i18n/README.zh-Hans.md">简体中文</a></p>
+<p><sub>Localized quick guides are machine-assisted and pending native-language review; they do not imply app-interface localization.</sub></p>
+</div>
 
 Offline text recognition for Windows apps, with an English model in the download.
 
