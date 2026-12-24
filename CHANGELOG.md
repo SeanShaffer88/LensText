@@ -5,6 +5,8 @@ append-only (existing signatures never change).
 
 ## [Unreleased]
 
+- Refresh README release links and add eight localized documentation-only quick guides.
+
 ## [1.2.0] - 2026-12-10
 
 ### Added
